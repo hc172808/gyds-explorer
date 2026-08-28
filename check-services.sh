@@ -5,8 +5,8 @@
 # Run on the server:
 #   sudo bash check-services.sh
 #
-# This checks local listeners and local HTTP/RPC responses.
-# A successful local check does not replace testing the cloud
+# This checks local listeners and local HTTP/RPC responses. A
+# successful local check does not replace testing the cloud
 # provider firewall from another machine.
 # ============================================================
 
@@ -19,25 +19,104 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 FAILURES=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WEB_PORT="${WEB_PORT:-}"
-if [ -z "${WEB_PORT}" ] && [ -f "${SCRIPT_DIR}/.env" ]; then
-  WEB_PORT="$(awk -F= '$1 == "WEB_PORT" {print $2; exit}' "${SCRIPT_DIR}/.env" 2>/dev/null || true)"
-fi
-WEB_PORT="${WEB_PORT:-8080}"
+APP_ENV="${SCRIPT_DIR}/.env"
+NODE_ENV="/etc/gyds/node.env"
 
 pass() { echo -e "${GREEN}[PASS]${NC} $1"; }
 warn() { echo -e "${YELLOW}[SKIP]${NC} $1"; }
 fail() { echo -e "${RED}[FAIL]${NC} $1"; FAILURES=$((FAILURES + 1)); }
 info() { echo -e "${CYAN}[INFO]${NC} $1"; }
 
+env_value() {
+  local file="$1"
+  local key="$2"
+  awk -F= -v key="${key}" '
+    $1 == key {
+      value = substr($0, index($0, "=") + 1)
+      sub(/\r$/, "", value)
+      print value
+      exit
+    }
+  ' "${file}" 2>/dev/null
+}
+
+configured_value() {
+  local file="$1"
+  local key="$2"
+  local default_value="$3"
+  local value
+  value="$(env_value "${file}" "${key}")"
+  if [ -n "${value}" ]; then
+    printf '%s' "${value}"
+  else
+    printf '%s' "${default_value}"
+  fi
+}
+
+WEB_PORT="${WEB_PORT:-}"
+if [ -z "${WEB_PORT}" ] && [ -f "${APP_ENV}" ]; then
+  WEB_PORT="$(configured_value "${APP_ENV}" WEB_PORT 8080)"
+fi
+WEB_PORT="${WEB_PORT:-8080}"
+
+API_PORT="${API_PORT:-3001}"
+FEATURE_GATE_PORT="${FEATURE_GATE_PORT:-3002}"
+DB_PORT="${DB_PORT:-5432}"
+PGADMIN_PORT="${PGADMIN_PORT:-8008}"
+P2P_PORT="${P2P_PORT:-30303}"
+RPC_PORT="${RPC_PORT:-8545}"
+WS_PORT="${WS_PORT:-8546}"
+METRICS_PORT="${METRICS_PORT:-6060}"
+
+if [ -f "${APP_ENV}" ]; then
+  API_PORT="$(configured_value "${APP_ENV}" API_PORT "${API_PORT}")"
+  FEATURE_GATE_PORT="$(configured_value "${APP_ENV}" FEATURE_GATE_PORT "${FEATURE_GATE_PORT}")"
+  DB_PORT="$(configured_value "${APP_ENV}" DB_PORT "${DB_PORT}")"
+  PGADMIN_PORT="$(configured_value "${APP_ENV}" PGADMIN_PORT "${PGADMIN_PORT}")"
+fi
+
+if [ -f "${NODE_ENV}" ]; then
+  P2P_PORT="$(configured_value "${NODE_ENV}" P2P_PORT "${P2P_PORT}")"
+  RPC_PORT="$(configured_value "${NODE_ENV}" RPC_PORT "${RPC_PORT}")"
+  WS_PORT="$(configured_value "${NODE_ENV}" WS_PORT "${WS_PORT}")"
+  METRICS_PORT="$(configured_value "${NODE_ENV}" METRICS_PORT "${METRICS_PORT}")"
+fi
+
+valid_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]
+}
+
+for port_definition in \
+  "WEB_PORT:${WEB_PORT}" \
+  "API_PORT:${API_PORT}" \
+  "FEATURE_GATE_PORT:${FEATURE_GATE_PORT}" \
+  "DB_PORT:${DB_PORT}" \
+  "PGADMIN_PORT:${PGADMIN_PORT}" \
+  "P2P_PORT:${P2P_PORT}" \
+  "RPC_PORT:${RPC_PORT}" \
+  "WS_PORT:${WS_PORT}" \
+  "METRICS_PORT:${METRICS_PORT}"; do
+  port_name="${port_definition%%:*}"
+  port_value="${port_definition#*:}"
+  valid_port "${port_value}" || fail "${port_name} is not a valid TCP port: '${port_value}'"
+done
+
+WEB_DEPLOYED=false
+[ -f "/etc/nginx/sites-enabled/gyds-explorer" ] && WEB_DEPLOYED=true
+[ -d "${SCRIPT_DIR}/dist" ] && WEB_DEPLOYED=true
+API_EXPECTED=false
+[ -f "${SCRIPT_DIR}/api/server.js" ] && API_EXPECTED=true
+PGADMIN_EXPECTED=false
+[ -f "${APP_ENV}" ] && grep -q '^PGADMIN_URL=' "${APP_ENV}" && PGADMIN_EXPECTED=true
+
 listener() {
   local port="$1"
-  ss -H -ltn "( sport = :${port} )" 2>/dev/null | grep -q .
+  ss -H -ltn "sport = :${port}" 2>/dev/null | grep -q .
 }
 
 udp_listener() {
   local port="$1"
-  ss -H -lun "( sport = :${port} )" 2>/dev/null | grep -q .
+  ss -H -lun "sport = :${port}" 2>/dev/null | grep -q .
 }
 
 check_tcp() {
@@ -63,40 +142,63 @@ check_http() {
 echo ""
 echo "GYDS service and port health check"
 echo "Host: $(hostname)"
+echo "Configured direct web port: ${WEB_PORT}"
 echo ""
 
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl is-active --quiet nginx 2>/dev/null && pass "Nginx is active" || warn "Nginx is not active"
-  systemctl is-active --quiet postgresql 2>/dev/null && pass "PostgreSQL is active" || warn "PostgreSQL is not active"
-fi
-
-if command -v pm2 >/dev/null 2>&1 && pm2 describe gyds-api >/dev/null 2>&1; then
-  pm2 describe gyds-api 2>/dev/null | grep -q "online" && pass "PM2 gyds-api is online" || fail "PM2 gyds-api is not online"
-elif listener 3001; then
-  pass "API: TCP 3001 is listening"
-else
-  warn "API: no PM2 gyds-api process or TCP 3001 listener detected"
-fi
-
-if [ -f /etc/gyds/node.env ] || systemctl is-enabled --quiet gyds-node 2>/dev/null; then
-  systemctl is-active --quiet gyds-node 2>/dev/null && pass "gyds-node is active" || fail "gyds-node is not active"
-  check_tcp "Node P2P" 30303
-  if udp_listener 30303; then
-    pass "Node P2P: UDP 30303 is listening"
+  if [ "${WEB_DEPLOYED}" = true ]; then
+    systemctl is-active --quiet nginx 2>/dev/null && pass "Nginx is active" || fail "Nginx is not active"
   else
-    fail "Node P2P: UDP 30303 is not listening"
+    warn "Nginx is not expected because no web deployment was detected"
+  fi
+
+  if [ "${API_EXPECTED}" = true ]; then
+    systemctl is-active --quiet postgresql 2>/dev/null && pass "PostgreSQL is active" || fail "PostgreSQL is not active"
+  else
+    warn "PostgreSQL is not expected because no API deployment was detected"
+  fi
+fi
+
+if [ "${API_EXPECTED}" = true ] && command -v pm2 >/dev/null 2>&1 && pm2 describe gyds-api >/dev/null 2>&1; then
+  pm2 describe gyds-api 2>/dev/null | grep -q "online" && pass "PM2 gyds-api is online" || fail "PM2 gyds-api is not online"
+elif [ "${API_EXPECTED}" = true ] && listener "${API_PORT}"; then
+  pass "API: TCP ${API_PORT} is listening"
+elif [ "${API_EXPECTED}" = true ]; then
+  fail "API: no PM2 gyds-api process or TCP ${API_PORT} listener detected"
+else
+  warn "API is not configured on this server"
+fi
+
+if [ "${API_EXPECTED}" = true ]; then
+  check_tcp "PostgreSQL" "${DB_PORT}"
+  check_http "API health" "http://127.0.0.1:${API_PORT}/api/health"
+fi
+
+if [ -f "${SCRIPT_DIR}/feature-gate-service/server.js" ]; then
+  check_tcp "Feature-gate service" "${FEATURE_GATE_PORT}"
+else
+  warn "Feature-gate service is not configured on this server"
+fi
+
+if [ -f "${NODE_ENV}" ] || systemctl is-enabled --quiet gyds-node 2>/dev/null; then
+  systemctl is-active --quiet gyds-node 2>/dev/null && pass "gyds-node is active" || fail "gyds-node is not active"
+  check_tcp "Node P2P" "${P2P_PORT}"
+  if udp_listener "${P2P_PORT}"; then
+    pass "Node P2P: UDP ${P2P_PORT} is listening"
+  else
+    fail "Node P2P: UDP ${P2P_PORT} is not listening"
   fi
 
   NODE_TYPE=""
-  [ -f /etc/gyds/node.env ] && NODE_TYPE="$(awk -F= '$1 == "NODE_TYPE" {print $2}' /etc/gyds/node.env)"
+  [ -f "${NODE_ENV}" ] && NODE_TYPE="$(env_value "${NODE_ENV}" NODE_TYPE)"
   case "${NODE_TYPE}" in
     main|full|lite|rpc)
-      check_tcp "HTTP RPC" 8545
-      check_tcp "WebSocket RPC" 8546
-      if listener 8545; then
+      check_tcp "HTTP RPC" "${RPC_PORT}"
+      check_tcp "WebSocket RPC" "${WS_PORT}"
+      if listener "${RPC_PORT}"; then
         if curl -sS --max-time 5 -H 'Content-Type: application/json' \
           --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
-          http://127.0.0.1:8545 | grep -q '"result"'; then
+          "http://127.0.0.1:${RPC_PORT}" | grep -q '"result"'; then
           pass "HTTP RPC responded to eth_chainId"
         else
           fail "HTTP RPC did not return a valid eth_chainId response"
@@ -107,7 +209,7 @@ if [ -f /etc/gyds/node.env ] || systemctl is-enabled --quiet gyds-node 2>/dev/nu
       info "Validator RPC is intentionally restricted to localhost"
       ;;
     *)
-      warn "Node type is not set in /etc/gyds/node.env; checked P2P only"
+      warn "Node type is not set in ${NODE_ENV}; checked P2P only"
       ;;
   esac
 else
@@ -116,6 +218,8 @@ fi
 
 if listener 80; then
   check_http "HTTP website" "http://127.0.0.1/"
+elif [ "${WEB_DEPLOYED}" = true ]; then
+  fail "TCP 80 is not listening"
 else
   warn "TCP 80 is not listening (web deployment may be disabled)"
 fi
@@ -123,6 +227,8 @@ fi
 if [ "${WEB_PORT}" != "80" ]; then
   if listener "${WEB_PORT}"; then
     check_http "Direct web port" "http://127.0.0.1:${WEB_PORT}/"
+  elif [ "${WEB_DEPLOYED}" = true ]; then
+    fail "TCP ${WEB_PORT} is not listening (check WEB_PORT/Nginx configuration)"
   else
     warn "TCP ${WEB_PORT} is not listening (check WEB_PORT/Nginx configuration)"
   fi
@@ -138,10 +244,48 @@ else
   warn "TCP 443 is not listening (SSL may not be configured yet)"
 fi
 
+if [ "${PGADMIN_EXPECTED}" = true ]; then
+  check_tcp "pgAdmin backend" "${PGADMIN_PORT}"
+  check_http "pgAdmin proxy" "http://127.0.0.1/pgadmin4/"
+else
+  warn "pgAdmin is not configured on this server"
+fi
+
 echo ""
-echo "Listening sockets:"
-ss -ltnup 2>/dev/null | grep -E ":(${WEB_PORT}|22|80|443|3001|3002|30303|5432|6060|8008|8545|8546)\\b" || true
+echo "Configured port map (local listener status):"
+printf "  %-8s %-8s %-10s %s\n" "PORT" "PROTOCOL" "STATUS" "SERVICE"
+port_status() {
+  local port="$1"
+  local protocol="$2"
+  local service="$3"
+  local state="closed"
+  if [ "${protocol}" = "udp" ]; then
+    udp_listener "${port}" && state="listening"
+  else
+    listener "${port}" && state="listening"
+  fi
+  printf "  %-8s %-8s %-10s %s\n" "${port}" "${protocol}" "${state}" "${service}"
+}
+port_status 22 tcp "SSH (public)"
+port_status 80 tcp "Explorer UI, API, and pgAdmin proxy (public)"
+[ "${WEB_PORT}" != "80" ] && port_status "${WEB_PORT}" tcp "Explorer UI direct port (public)"
+port_status 443 tcp "HTTPS explorer (public when SSL is configured)"
+port_status "${API_PORT}" tcp "API (private; proxied through /api/)"
+port_status "${FEATURE_GATE_PORT}" tcp "Feature-gate API (private)"
+port_status "${DB_PORT}" tcp "PostgreSQL (private)"
+port_status "${PGADMIN_PORT}" tcp "pgAdmin backend (private; proxied through /pgadmin4/)"
+port_status "${METRICS_PORT}" tcp "Node metrics (private)"
+port_status "${P2P_PORT}" tcp "GYDS P2P (public only when a node is installed)"
+port_status "${P2P_PORT}" udp "GYDS P2P (public only when a node is installed)"
+port_status "${RPC_PORT}" tcp "GYDS HTTP RPC (public only for a public RPC node)"
+port_status "${WS_PORT}" tcp "GYDS WebSocket RPC (public only for a public RPC node)"
 echo ""
+
+if command -v ufw >/dev/null 2>&1; then
+  echo "UFW firewall rules:"
+  ufw status 2>/dev/null || warn "Unable to read UFW status"
+  echo ""
+fi
 
 if [ "${FAILURES}" -gt 0 ]; then
   echo -e "${RED}${FAILURES} health check(s) failed.${NC}"
@@ -152,7 +296,7 @@ echo -e "${GREEN}All configured services passed their local checks.${NC}"
 echo "From another machine, also test the server firewall with:"
 echo "  nc -vz YOUR_SERVER_IP 80"
 echo "  nc -vz YOUR_SERVER_IP ${WEB_PORT}   # direct web port"
-echo "  nc -vz YOUR_SERVER_IP 443"
-echo "  nc -vz YOUR_SERVER_IP 30303"
-echo "  nc -vz YOUR_SERVER_IP 8545   # public RPC nodes only"
-echo "  nc -vz YOUR_SERVER_IP 8546   # public RPC nodes only"
+echo "  nc -vz YOUR_SERVER_IP 443          # when SSL is configured"
+echo "  nc -vz YOUR_SERVER_IP ${P2P_PORT}  # public nodes only"
+echo "  nc -vz YOUR_SERVER_IP ${RPC_PORT}  # public RPC nodes only"
+echo "  nc -vz YOUR_SERVER_IP ${WS_PORT}   # public RPC nodes only"

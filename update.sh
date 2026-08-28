@@ -26,6 +26,12 @@ HEALTH_CHECK="${APP_DIR}/check-services.sh"
 LOG_FILE="/var/log/gyds-explorer-update.log"
 MIN_NODE_VERSION="22.18.0"
 NPM_REGISTRY="https://registry.npmjs.org/"
+WEB_PORT="${WEB_PORT:-}"
+
+if [ -z "${WEB_PORT}" ] && [ -f "${APP_DIR}/.env" ]; then
+  WEB_PORT="$(awk -F= '$1 == "WEB_PORT" {print $2; exit}' "${APP_DIR}/.env" 2>/dev/null || true)"
+fi
+WEB_PORT="${WEB_PORT:-8080}"
 
 # ---------- Flags ----------
 SKIP_DEPS=false
@@ -211,7 +217,7 @@ fi
 if [ "${SKIP_BUILD}" = "false" ]; then
   log "Building frontend..."
   cd "${APP_DIR}"
-  PORT=8080 BASE_PATH=/ NODE_ENV=production \
+  PORT="${WEB_PORT}" BASE_PATH=/ NODE_ENV=production \
     npm run build --workspace=@workspace/solana-explorer
 
   if [ ! -d "${FRONTEND_BUILD_DIR}" ]; then

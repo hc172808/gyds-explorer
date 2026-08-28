@@ -76,6 +76,12 @@ curl -f http://127.0.0.1/
 curl -f http://127.0.0.1:8080/
 ```
 
+The installer runs this same check automatically before it prints a successful
+deployment summary. It reports every configured port, whether it is listening
+locally, and the active UFW rules. It deliberately keeps the API, database,
+metrics, and pgAdmin backend ports private; use the `/api/` and `/pgadmin4/`
+paths through the explorer URL instead of opening those backend ports.
+
 From a different computer, test the public path:
 
 ```bash

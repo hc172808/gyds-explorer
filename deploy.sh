@@ -40,6 +40,8 @@ DB_NAME="gyds_explorer"
 DB_USER="gyds_admin"
 DB_PORT="5432"
 API_PORT="3001"
+FEATURE_GATE_PORT="3002"
+PGADMIN_PORT="8008"
 WEB_PORT="${WEB_PORT:-8080}"
 
 for ARG in "$@"; do
@@ -139,6 +141,10 @@ fi
 
 check_port_number "WEB_PORT" "${WEB_PORT}"
 [ "${WEB_PORT}" != "${API_PORT}" ] || err "WEB_PORT ${WEB_PORT} conflicts with API_PORT ${API_PORT}."
+for reserved_port in "${FEATURE_GATE_PORT}" "${DB_PORT}" "${PGADMIN_PORT}" 6060 8545 8546 30303; do
+  [ "${WEB_PORT}" != "${reserved_port}" ] || \
+    err "WEB_PORT ${WEB_PORT} is reserved for another GYDS service. Choose a different port, such as 8080."
+done
 
 echo ""
 echo "╔════════════════════════════════════════════╗"
@@ -227,7 +233,7 @@ fi
 log "Step 1/11 — Updating system packages..."
 apt-get update -y && apt-get upgrade -y
 apt-get install -y curl git build-essential software-properties-common \
-  apt-transport-https ca-certificates gnupg lsb-release openssl
+  apt-transport-https ca-certificates gnupg lsb-release openssl ufw
 info "System packages installed."
 
 # ============================================================
@@ -415,8 +421,8 @@ VITE_API_URL=${API_URL}
 API_SECRET_KEY=${API_SECRET}
 
 # ---------- Feature Gate Service ----------
-FEATURE_GATE_PORT=3002
-VITE_FEATURE_GATE_URL=http://localhost:3002
+FEATURE_GATE_PORT=${FEATURE_GATE_PORT}
+VITE_FEATURE_GATE_URL=http://localhost:${FEATURE_GATE_PORT}
 
 # ---------- Optional ----------
 API_RATE_LIMIT=100
@@ -914,7 +920,8 @@ ln -sf "${NGINX_CONF}" /etc/nginx/sites-enabled/
 rm -f /etc/nginx/sites-enabled/default
 
 nginx -t || err "Nginx config test failed! Check the config at ${NGINX_CONF}"
-systemctl reload nginx
+systemctl enable nginx
+systemctl restart nginx || err "Nginx did not start. Check: systemctl status nginx --no-pager -l"
 
 info "Nginx configured with API reverse proxy."
 else
@@ -933,7 +940,7 @@ if [ "$DEPLOY_WEB" = true ] && command -v ufw &>/dev/null; then
     ufw allow 443/tcp >/dev/null 2>&1 || true
   fi
   ufw --force enable >/dev/null 2>&1 || warn "UFW could not be enabled; open the listed ports in your cloud firewall."
-  info "Web ports open: 80/tcp and ${WEB_PORT}/tcp. API/database ports remain private."
+  info "Public explorer ports open: 80/tcp${DOMAIN:+, 443/tcp} and ${WEB_PORT}/tcp. API, database, metrics, and pgAdmin backend ports remain private."
 fi
 
 # ============================================================
@@ -1015,6 +1022,16 @@ else
 fi
 
 # ============================================================
+# Post-install verification
+# ============================================================
+if [ "$DEPLOY_WEB" = true ]; then
+  log "Verifying the explorer, API, database, and configured ports..."
+  if ! bash "${APP_DIR}/check-services.sh"; then
+    err "Post-install checks failed. The explorer was not marked successful; review the failed checks above."
+  fi
+fi
+
+# ============================================================
 # Summary
 # ============================================================
 SERVER_IP=$(curl -sf --max-time 5 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
@@ -1027,7 +1044,7 @@ echo "║                                                        ║"
 printf "║   📁 App directory:  %-35s║\n" "${APP_DIR}"
 if [ "$DEPLOY_WEB" = true ]; then
   printf "║   🌐 Web root:       %-35s║\n" "${APP_DIR}/dist"
-  printf "║   🌐 Web ports:      %-35s║\n" "80 and ${WEB_PORT}"
+  printf "║   🌐 Public UI ports: %-34s║\n" "80 and ${WEB_PORT}"
 else
   echo "║   🌐 Web interface:  disabled                           ║"
 fi
@@ -1077,3 +1094,17 @@ echo "║   pm2 restart all                                      ║"
 echo "║                                                        ║"
 echo "╚════════════════════════════════════════════════════════╝"
 echo ""
+if [ "$DEPLOY_WEB" = true ]; then
+  echo "Explorer endpoints"
+  echo "  UI:         http://${SERVER_IP}/"
+  echo "  Direct UI:  http://${SERVER_IP}:${WEB_PORT}/"
+  [ -n "${DOMAIN}" ] && [ "${DOMAIN}" != "_" ] && echo "  HTTPS UI:   https://${DOMAIN}/"
+  echo "  API:        http://${SERVER_IP}/api/health (proxied; port ${API_PORT} stays private)"
+  echo "  pgAdmin:    http://${SERVER_IP}/pgadmin4/ (proxied; port ${PGADMIN_PORT} stays private)"
+  echo ""
+  echo "Public firewall ports: 22/tcp, 80/tcp, ${WEB_PORT}/tcp${DOMAIN:+, 443/tcp}"
+  echo "Private service ports: ${API_PORT}, ${FEATURE_GATE_PORT}, ${DB_PORT}, ${PGADMIN_PORT}, 6060"
+  echo "Run 'sudo bash ${APP_DIR}/check-services.sh' any time to see every configured port and service."
+  echo "If local checks pass but these URLs do not open remotely, allow the same public ports in your cloud-provider firewall/security group."
+  echo ""
+fi
