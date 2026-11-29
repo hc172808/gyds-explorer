@@ -446,71 +446,26 @@ log "System dependencies installed."
 # ============================================================
 header "Step 2/9: Installing Geth"
 
-install_geth_from_ppa() {
-  add-apt-repository -y ppa:ethereum/ethereum 2>/dev/null && \
-  apt-get update -y && \
-  apt-get install -y ethereum
-}
+# Every GYDS node must read the project's Clique genesis. Newer upstream
+# Geth releases reject it, so all roles use the same pinned, validated build.
+gyds_install_pinned_geth "${GETH_VERSION}" ||
+  err "Could not install project-compatible Geth ${GETH_VERSION}. The existing binary and chain data were left unchanged; check outbound HTTPS to gethstore.blob.core.windows.net and rerun."
 
-install_geth_from_binary() {
-  local ARCH
-  ARCH=$(dpkg --print-architecture)
-  # Map debian arch names to geth release names
-  case "$ARCH" in
-    amd64)  GETH_ARCH="amd64" ;;
-    arm64)  GETH_ARCH="arm64" ;;
-    *)      GETH_ARCH="$ARCH" ;;
-  esac
-  local GETH_URL="https://gethstore.blob.core.windows.net/builds/geth-linux-${GETH_ARCH}-${GETH_VERSION}.tar.gz"
-  info "Downloading geth ${GETH_VERSION} for ${GETH_ARCH}..."
-  cd /tmp
-  wget -q --show-progress "${GETH_URL}" -O geth.tar.gz || return 1
-  tar xzf geth.tar.gz
-  cp "geth-linux-${GETH_ARCH}-${GETH_VERSION}/geth" /usr/local/bin/geth
-  chmod +x /usr/local/bin/geth
-  hash -r
-  rm -rf geth.tar.gz "geth-linux-${GETH_ARCH}-${GETH_VERSION}"
-  cd - >/dev/null
-}
-
-if command -v geth &>/dev/null; then
-  warn "Geth already installed: $(geth version 2>/dev/null | sed -n '1,2p' | tr '\n' ' ')"
-elif [ "$NODE_TYPE" = "main" ] || [ "$NODE_TYPE" = "validator" ]; then
-  info "Installing project-compatible Geth ${GETH_VERSION} for ${NODE_TYPE^^} block sealing..."
-  install_geth_from_binary || err "Could not download the project-compatible Geth ${GETH_VERSION} required by ${NODE_TYPE^^} nodes."
-else
-  info "Installing geth..."
-  install_geth_from_ppa || {
-    warn "PPA install failed, trying direct binary download..."
-    install_geth_from_binary || {
-      warn "Binary download failed. Trying apt fallback..."
-      apt-get install -y ethereum 2>/dev/null || true
-    }
-  }
-fi
+GETH_BIN="$(command -v geth)"
+gyds_geth_is_pinned "${GETH_BIN}" "${GETH_VERSION}" ||
+  err "Geth at ${GETH_BIN} is not the validated project-pinned build ${GETH_VERSION}; refusing to create a node service."
+log "Project-compatible Geth installed: ${GETH_BIN} ($(geth version 2>/dev/null | sed -n '1,2p' | tr '\n' ' '))"
 
 if [ "$NODE_TYPE" = "validator" ]; then
   [[ -z "${VALIDATOR_ADDRESS}" || "${VALIDATOR_ADDRESS}" =~ ^0x[a-fA-F0-9]{40}$ ]] || \
     err "VALIDATOR_ADDRESS must be a 40-hex-character address beginning with 0x."
 fi
 
-if command -v geth &>/dev/null; then
-  log "Geth installed: $(geth version 2>/dev/null | sed -n '1,2p' | tr '\n' ' ')"
-else
-  err "Geth could not be installed. Please install it manually from https://geth.ethereum.org/downloads and re-run this script."
-fi
-
-# MAIN and validator nodes use Clique block sealing via Geth's --mine flag.
-# Recent upstream Geth builds removed this option, so reject incompatible
-# pre-installed or PPA-provided binaries before creating a systemd unit that
-# would immediately crash-loop.
+# MAIN and validator nodes seal Clique blocks via Geth's --mine flag.
 if [ "$NODE_TYPE" = "main" ] || [ "$NODE_TYPE" = "validator" ]; then
   GETH_BIN="$(command -v geth)"
-  GETH_HELP_OUTPUT="$("${GETH_BIN}" --help 2>&1 || true)"
-  if ! [[ "${GETH_HELP_OUTPUT}" =~ (^|[[:space:]])--mine([[:space:]]|$) ]]; then
-    GETH_INSTALLED_VERSION="$("${GETH_BIN}" version 2>/dev/null | sed -n '1,2p' | tr '\n' ' ' || true)"
-    err "Geth at ${GETH_BIN} (${GETH_INSTALLED_VERSION:-version unavailable}) does not support --mine, which is required for ${NODE_TYPE^^} nodes. Refusing to create a node service that cannot start. Use the guarded helper: sudo bash ${SCRIPT_DIR}/scripts/fix-gyds-enode.sh. It validates the project-compatible Geth ${GETH_VERSION} and asks before replacing the installed binary."
-  fi
+  gyds_geth_supports_flag "${GETH_BIN}" "--mine" ||
+    err "Pinned Geth at ${GETH_BIN} lacks --mine, which is required for ${NODE_TYPE^^} block sealing."
 fi
 
 # ============================================================

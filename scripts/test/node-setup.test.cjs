@@ -7,7 +7,9 @@ const { spawnSync } = require("node:child_process");
 
 const helpers = path.resolve(__dirname, "../node-setup-helpers.sh");
 const setupScript = path.resolve(__dirname, "../../node-setup.sh");
+const deployScript = path.resolve(__dirname, "../../deploy.sh");
 const nodeVerify = path.resolve(__dirname, "../../node-verify.sh");
+const pinnedGethVersion = "1.13.15-c5ba367e";
 
 function runShell(command, args = []) {
   return spawnSync("bash", ["-c", command, "bash", helpers, ...args], {
@@ -70,6 +72,123 @@ test("network selection maps to the documented chain IDs and node ports", () => 
 
   const invalid = runShell('source "$1"; gyds_network_chain_id staging');
   assert.notEqual(invalid.status, 0);
+});
+
+test("pinned Geth validation requires the expected release, commit, and exact --mine flag", (context) => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "gyds-geth-validation-"));
+  context.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const compatible = path.join(tempDir, "compatible-geth");
+  const wrongCommit = path.join(tempDir, "wrong-commit-geth");
+  const noMine = path.join(tempDir, "no-mine-geth");
+  const makeFakeGeth = (target, version, commit, help) => {
+    writeFileSync(target, `#!/usr/bin/env bash
+case "$1" in
+  version)
+    printf 'Version: ${version}\\nGit Commit: ${commit}\\n'
+    ;;
+  --help)
+    printf '%s\\n' '${help}'
+    ;;
+esac
+`);
+    chmodSync(target, 0o755);
+  };
+  makeFakeGeth(compatible, "1.13.15-stable", "c5ba367e01234567", "  --mine  Enable sealing");
+  makeFakeGeth(wrongCommit, "1.13.15-stable", "deadbeef01234567", "  --mine  Enable sealing");
+  makeFakeGeth(noMine, "1.13.15-stable", "c5ba367e01234567", "  --miner.gaslimit  Set gas limit");
+
+  const validate = (binary) => runShell(
+    'source "$1"; gyds_geth_is_pinned "$2" "$3"',
+    [binary, pinnedGethVersion],
+  );
+  assert.equal(validate(compatible).status, 0);
+  assert.notEqual(validate(wrongCommit).status, 0);
+  assert.notEqual(validate(noMine).status, 0);
+});
+
+test("pinned Geth download retries safely and validates the extracted binary", (context) => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "gyds-geth-download-"));
+  context.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const sourceDir = path.join(tempDir, "source");
+  const packageDir = `geth-linux-amd64-${pinnedGethVersion}`;
+  const packagePath = path.join(sourceDir, packageDir);
+  const fixtureArchive = path.join(tempDir, "fixture.tar.gz");
+  const outputDir = path.join(tempDir, "output");
+  const binDir = path.join(tempDir, "bin");
+  mkdirSync(packagePath, { recursive: true });
+  mkdirSync(binDir);
+
+  const fakeGeth = path.join(packagePath, "geth");
+  writeFileSync(fakeGeth, `#!/usr/bin/env bash
+case "$1" in
+  version)
+    printf 'Version: 1.13.15-stable\\nGit Commit: c5ba367e01234567\\n'
+    ;;
+  --help)
+    printf '  --mine  Enable sealing\\n'
+    ;;
+esac
+`);
+  chmodSync(fakeGeth, 0o755);
+  require("node:child_process").execFileSync("tar", [
+    "-czf",
+    fixtureArchive,
+    "-C",
+    sourceDir,
+    packageDir,
+  ]);
+
+  const dpkg = path.join(binDir, "dpkg");
+  writeFileSync(dpkg, "#!/usr/bin/env bash\nprintf 'amd64\\n'\n");
+  chmodSync(dpkg, 0o755);
+  const curlArgsFile = path.join(tempDir, "curl-args.txt");
+  const curl = path.join(binDir, "curl");
+  writeFileSync(curl, `#!/usr/bin/env bash
+printf '%s\\n' "$@" > "$CURL_ARGS_FILE"
+output=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi
+done
+[ -n "$output" ] || exit 2
+cp "$FIXTURE_ARCHIVE" "$output"
+`);
+  chmodSync(curl, 0o755);
+
+  const env = {
+    ...process.env,
+    PATH: `${binDir}:${process.env.PATH}`,
+    CURL_ARGS_FILE: curlArgsFile,
+    FIXTURE_ARCHIVE: fixtureArchive,
+  };
+  const result = spawnSync("bash", [
+    "-c",
+    'source "$1"; gyds_download_pinned_geth "$2" "$3"',
+    "bash",
+    helpers,
+    pinnedGethVersion,
+    outputDir,
+  ], { encoding: "utf8", env });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(
+    result.stdout.trim(),
+    path.join(outputDir, packageDir, "geth"),
+  );
+  const curlArgs = readFileSync(curlArgsFile, "utf8");
+  assert.match(curlArgs, /--retry\n5/);
+  assert.match(curlArgs, /--retry-all-errors/);
+  assert.match(curlArgs, /gethstore\.blob\.core\.windows\.net/);
+});
+
+test("node setup pins Geth for every role and deploy routes node setup through its helper", () => {
+  const setupSource = readFileSync(setupScript, "utf8");
+  assert.match(setupSource, /gyds_install_pinned_geth "\$\{GETH_VERSION\}"/);
+  assert.doesNotMatch(setupSource, /install_geth_from_ppa/);
+  assert.match(setupSource, /gyds_geth_is_pinned/);
+
+  const deploySource = readFileSync(deployScript, "utf8");
+  assert.match(deploySource, /scripts\/node-setup-helpers\.sh/);
+  assert.match(deploySource, /NODE_TYPE="\$NODE_TYPE_OVERRIDE" bash "\$\{NODE_SETUP_SCRIPT\}"/);
+  assert.match(deploySource, /bash "\$\{NODE_SETUP_SCRIPT\}"/);
 });
 
 test("enode output is unquoted and validated before sharing", () => {

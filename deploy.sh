@@ -341,6 +341,9 @@ if [[ "$SETUP_NODE_CHOICE" =~ ^[Yy]$ ]]; then
   fi
 
   if [ -f "${NODE_SETUP_SCRIPT}" ]; then
+    NODE_SETUP_DIR="$(cd "$(dirname "${NODE_SETUP_SCRIPT}")" && pwd)"
+    [ -r "${NODE_SETUP_DIR}/scripts/node-setup-helpers.sh" ] ||
+      err "Node setup helper scripts are missing from ${NODE_SETUP_DIR}/scripts; use a complete repository checkout."
     chmod +x "${NODE_SETUP_SCRIPT}"
     if [ -n "$NODE_TYPE_OVERRIDE" ]; then
       NODE_TYPE="$NODE_TYPE_OVERRIDE" bash "${NODE_SETUP_SCRIPT}"
@@ -355,9 +358,7 @@ if [[ "$SETUP_NODE_CHOICE" =~ ^[Yy]$ ]]; then
       exit 0
     fi
   else
-    warn "node-setup.sh not found. Skipping node setup."
-    warn "Place node-setup.sh in the same directory as deploy.sh and re-run to set up a node."
-    echo ""
+    err "Node setup was requested, but node-setup.sh is missing. Use a complete repository checkout and rerun deploy.sh."
   fi
 else
   info "Skipping blockchain node setup."

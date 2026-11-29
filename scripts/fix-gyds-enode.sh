@@ -29,12 +29,6 @@ fail() {
   exit 1
 }
 
-has_mine_flag() {
-  local help_output
-  help_output="$("$1" --help 2>&1 || true)"
-  [[ "${help_output}" =~ (^|[[:space:]])--mine([[:space:]]|$) ]]
-}
-
 if [ "${EUID}" -ne 0 ]; then
   fail "Run this repair as root: sudo bash scripts/fix-gyds-enode.sh"
 fi
@@ -75,53 +69,26 @@ echo "Geth executable:     ${GETH_BIN}"
 INSTALLED_VERSION="$("${GETH_BIN}" version 2>/dev/null | sed -n '1,2p' | tr '\n' ' ' || true)"
 echo "Installed version:   ${INSTALLED_VERSION:-unknown}"
 
-if [ "${SERVICE_CONFIGURED}" = "no" ] && has_mine_flag "${GETH_BIN}"; then
-  echo "This Geth build supports --mine, but no ${SERVICE} systemd unit exists yet."
+if [ "${SERVICE_CONFIGURED}" = "no" ] && gyds_geth_is_pinned "${GETH_BIN}" "${GETH_VERSION}"; then
+  echo "The pinned Clique-compatible Geth is installed, but no ${SERVICE} systemd unit exists yet."
   echo "Rerun node-setup.sh or deploy.sh to complete the node setup."
   exit 0
 fi
 
-if ! has_mine_flag "${GETH_BIN}"; then
+if ! gyds_geth_is_pinned "${GETH_BIN}" "${GETH_VERSION}"; then
   echo
-  echo "The installed Geth does not support --mine, required by MAIN and validator nodes."
-
-  ARCH="$(dpkg --print-architecture)"
-  case "${ARCH}" in
-    amd64|arm64) GETH_ARCH="${ARCH}" ;;
-    *) fail "Unsupported server architecture for the pinned Geth build: ${ARCH}" ;;
-  esac
-
-  ARCHIVE_NAME="geth-linux-${GETH_ARCH}-${GETH_VERSION}.tar.gz"
-  DOWNLOAD_URL="https://gethstore.blob.core.windows.net/builds/${ARCHIVE_NAME}"
+  echo "The installed Geth is not the pinned Clique-compatible build ${GETH_VERSION}."
   TMP_DIR="$(mktemp -d)"
 
-  echo "Downloading the project-pinned Geth ${GETH_VERSION} build..."
-  if command -v curl >/dev/null 2>&1; then
-    curl --fail --location --silent --show-error "${DOWNLOAD_URL}" \
-      --output "${TMP_DIR}/${ARCHIVE_NAME}"
-  elif command -v wget >/dev/null 2>&1; then
-    wget --quiet "${DOWNLOAD_URL}" --output-document="${TMP_DIR}/${ARCHIVE_NAME}"
-  else
-    fail "Install curl or wget, then rerun this script."
-  fi
-
-  tar -xzf "${TMP_DIR}/${ARCHIVE_NAME}" -C "${TMP_DIR}"
-  DOWNLOADED_GETH="${TMP_DIR}/geth-linux-${GETH_ARCH}-${GETH_VERSION}/geth"
-  [ -x "${DOWNLOADED_GETH}" ] || fail "The downloaded archive did not contain an executable Geth binary."
-  if ! has_mine_flag "${DOWNLOADED_GETH}"; then
-    DOWNLOADED_VERSION="$("${DOWNLOADED_GETH}" version 2>&1 | head -n 2 || true)"
-    echo "Downloaded binary version: ${DOWNLOADED_VERSION:-unavailable}" >&2
-    echo "Geth help output mentioning mining:" >&2
-    "${DOWNLOADED_GETH}" --help 2>&1 | grep -i -C 2 'mine' >&2 || true
-    fail "The downloaded Geth build does not support --mine; refusing to replace the installed binary."
-  fi
+  DOWNLOADED_GETH="$(gyds_download_pinned_geth "${GETH_VERSION}" "${TMP_DIR}")" ||
+    fail "Could not retrieve and validate the official Geth ${GETH_VERSION} build."
 
   BACKUP_PATH="${BACKUP_DIR}/geth-before-enode-fix-$(date -u +%Y%m%dT%H%M%SZ)"
   STAGED_GETH="${GETH_BIN}.gyds-new.$$"
   install -o root -g root -m 0755 "${DOWNLOADED_GETH}" "${STAGED_GETH}"
-  has_mine_flag "${STAGED_GETH}" || {
+  gyds_geth_is_pinned "${STAGED_GETH}" "${GETH_VERSION}" || {
     rm -f -- "${STAGED_GETH}"
-    fail "Staged Geth build did not pass validation; the installed binary was not changed."
+    fail "Staged Geth build did not pass version, commit, and --mine validation; the installed binary was not changed."
   }
 
   echo
