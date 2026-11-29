@@ -36,12 +36,24 @@ const allowedCorsOrigins = (process.env.CORS_ALLOWED_ORIGINS || "")
   .filter(Boolean);
 app.use(
   allowedCorsOrigins.length
-    ? cors({
-        origin(origin, callback) {
-          if (!origin || allowedCorsOrigins.includes(origin)) callback(null, true);
-          else callback(new Error("Origin is not allowed by CORS"));
-        },
-      })
+    ? (req, res, next) => {
+        const origin = req.get("origin");
+        const host = req.get("host");
+        const requestOrigin = host ? `${req.protocol}://${host}` : "";
+
+        if (!origin) {
+          next();
+          return;
+        }
+        if (!allowedCorsOrigins.includes(origin) && origin !== requestOrigin) {
+          // Reject disallowed origins explicitly instead of surfacing a CORS
+          // middleware exception as an opaque HTTP 500.
+          res.status(403).json({ error: "Origin is not allowed" });
+          return;
+        }
+
+        cors({ origin })(req, res, next);
+      }
     : cors(),
 );
 app.use(express.json({ limit: "1mb" }));

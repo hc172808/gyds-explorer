@@ -595,12 +595,18 @@ fi
 # Frontend must use RELATIVE paths so the app works over the bare IP, over the
 # domain, and over both http and https. Absolute localhost URLs break the browser.
 API_URL="/api"
-CORS_ORIGINS="http://localhost:${WEB_PORT},http://localhost,${BASE_URL}"
+CORS_ORIGINS="http://localhost:${WEB_PORT},http://localhost"
 if [ -n "${SERVER_IP}" ]; then
   CORS_ORIGINS+=",http://${SERVER_IP}"
+  if [ "${WEB_PORT}" != "80" ]; then
+    CORS_ORIGINS+=",http://${SERVER_IP}:${WEB_PORT}"
+  fi
 fi
 if [ -n "${DOMAIN}" ] && [ "${DOMAIN}" != "_" ]; then
-  CORS_ORIGINS+=",https://${DOMAIN}"
+  CORS_ORIGINS+=",http://${DOMAIN},https://${DOMAIN},http://www.${DOMAIN},https://www.${DOMAIN}"
+  if [ "${WEB_PORT}" != "80" ]; then
+    CORS_ORIGINS+=",http://${DOMAIN}:${WEB_PORT},http://www.${DOMAIN}:${WEB_PORT}"
+  fi
 fi
 GYDS_REMOTE_RPC_URL="${GYDS_REMOTE_RPC_URL:-}"
 GYDS_REMOTE_RPC_URL_2="${GYDS_REMOTE_RPC_URL_2:-}"
