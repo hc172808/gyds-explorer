@@ -585,7 +585,7 @@ are produced.
 
 **Read-only production configuration audit:**
 
-- `node-setup.sh` pins Geth `1.13.15-c2ad2fa2`, enforces production chain and
+- `node-setup.sh` pins Geth `1.13.15-c5ba367e`, enforces production chain and
   network IDs `198282`, and generates a Clique genesis with a five-second
   period, epoch `30000`, and a `30,000,000` gas limit. It activates hardfork
   rules through London at block zero; later fork rules are not explicitly
@@ -1699,3 +1699,13 @@ protocol balances have been erased.
 - [!] Run the full archived Go test suite when the Go package firewall permits
       the pinned dependency; it blocked `golang.org/x/crypto@v0.17.0` for a
       critical CVE. Do not bypass that block.
+
+### Fresh isolated Testnet rollout — added 2026-11-29
+
+- [x] Updated node setup to install and validate pinned Geth
+      `1.13.15-c5ba367e` for every role, retry the official download, and fail
+      rather than silently use an incompatible PPA build.
+- [ ] On fresh servers, deploy Testnet MAIN first, then FULL, RPC, and LITE;
+      verify the same genesis hash, chain ID `198281`, Geth version, peer/sync
+      health, and local RPC. Publish test RPC only through the separate
+      Cloudflare Tunnel hostname; keep ports `9545/9546` private.
