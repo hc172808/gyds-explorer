@@ -9,6 +9,7 @@ const helpers = path.resolve(__dirname, "../node-setup-helpers.sh");
 const setupScript = path.resolve(__dirname, "../../node-setup.sh");
 const deployScript = path.resolve(__dirname, "../../deploy.sh");
 const nodeVerify = path.resolve(__dirname, "../../node-verify.sh");
+const enodeScript = path.resolve(__dirname, "../gyds-enode");
 const pinnedGethVersion = "1.13.15-c5ba367e";
 
 function runShell(command, args = []) {
@@ -61,6 +62,15 @@ test("node signing password files are readable by the Geth service group", () =>
   assert.match(source, /chmod 640 "\$\{CONFIG_DIR\}\/account-password\.txt"/);
   assert.match(source, /chown root:gyds "\$\{CONFIG_DIR\}\/validator-password\.txt"/);
   assert.match(source, /chmod 640 "\$\{CONFIG_DIR\}\/validator-password\.txt"/);
+});
+
+test("enode helper retries IPC startup and prints service diagnostics on timeout", () => {
+  const source = readFileSync(enodeScript, "utf8");
+  assert.match(source, /for _ in \$\(seq 1 30\)/);
+  assert.match(source, /LAST_ATTACH_ERROR="\$\{ENODE_OUTPUT\}"/);
+  assert.match(source, /systemctl --no-pager --full status gyds-node/);
+  assert.match(source, /journalctl -u gyds-node -n 50 --no-pager/);
+  assert.doesNotMatch(source, /Failed to read enode from the Geth IPC socket:[\s\S]*?exit 1/);
 });
 
 test("network selection maps to the documented chain IDs and node ports", () => {

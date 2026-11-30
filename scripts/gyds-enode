@@ -24,25 +24,29 @@ if ! systemctl is-active --quiet gyds-node; then
   systemctl start gyds-node || true
 fi
 
+LAST_ATTACH_ERROR=""
 for _ in $(seq 1 30); do
   if systemctl is-active --quiet gyds-node && [ -S "${IPC_PATH}" ]; then
-    ENODE_OUTPUT="$(geth attach --exec 'admin.nodeInfo.enode' "${IPC_PATH}" 2>&1)" || {
-      echo "Failed to read enode from the Geth IPC socket:" >&2
-      echo "${ENODE_OUTPUT}" >&2
-      exit 1
-    }
-    ENODE="$(gyds_normalize_enode_output "${ENODE_OUTPUT}")"
-    if gyds_is_valid_enode_url "${ENODE}"; then
-      printf '%s\n' "${ENODE}"
-      exit 0
+    if ENODE_OUTPUT="$(geth attach --exec 'admin.nodeInfo.enode' "${IPC_PATH}" 2>&1)"; then
+      ENODE="$(gyds_normalize_enode_output "${ENODE_OUTPUT}")"
+      if gyds_is_valid_enode_url "${ENODE}"; then
+        printf '%s\n' "${ENODE}"
+        exit 0
+      fi
+      LAST_ATTACH_ERROR="Geth returned an invalid enode response: ${ENODE_OUTPUT}"
+    else
+      LAST_ATTACH_ERROR="${ENODE_OUTPUT}"
     fi
-    echo "Geth returned an invalid enode URL; refusing to print it." >&2
-    exit 1
   fi
   sleep 1
 done
 
-echo "GYDS node did not become ready; no IPC socket found at ${IPC_PATH}." >&2
+echo "GYDS node did not become ready with a usable IPC socket at ${IPC_PATH}." >&2
+if [ -n "${LAST_ATTACH_ERROR}" ]; then
+  echo "Last Geth IPC error:" >&2
+  echo "${LAST_ATTACH_ERROR}" >&2
+fi
+systemctl --no-pager --full status gyds-node >&2 || true
 echo "Recent service logs:" >&2
 journalctl -u gyds-node -n 50 --no-pager >&2 || true
 exit 1
