@@ -62,6 +62,9 @@ test("node signing password files are readable by the Geth service group", () =>
   assert.match(source, /chmod 640 "\$\{CONFIG_DIR\}\/account-password\.txt"/);
   assert.match(source, /chown root:gyds "\$\{CONFIG_DIR\}\/validator-password\.txt"/);
   assert.match(source, /chmod 640 "\$\{CONFIG_DIR\}\/validator-password\.txt"/);
+  assert.match(source, /chmod 710 "\$\{CONFIG_DIR\}" 2>\/dev\/null \|\| true/);
+  assert.match(source, /"\$\{CONFIG_DIR\}\/account-password\.txt"\|"\$\{CONFIG_DIR\}\/validator-password\.txt"\)[\s\S]*?chmod 640 "\$SECRET"/);
+  assert.match(source, /chown root:root "\$SECRET"[\s\S]*?chmod 600 "\$SECRET"/);
 });
 
 test("enode helper retries IPC startup and prints service diagnostics on timeout", () => {

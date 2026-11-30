@@ -1033,11 +1033,21 @@ if [ -d "${DATA_DIR}/keystore" ]; then
   chmod 700 "${DATA_DIR}/keystore"
   find "${DATA_DIR}/keystore" -type f -exec chmod 600 {} \;
 fi
-chmod 700 "${CONFIG_DIR}" 2>/dev/null || true
+chmod 710 "${CONFIG_DIR}" 2>/dev/null || true
 for SECRET in "${CONFIG_DIR}"/*password*.txt; do
-  [ -f "$SECRET" ] && chmod 600 "$SECRET"
+  [ -f "$SECRET" ] || continue
+  case "$SECRET" in
+    "${CONFIG_DIR}/account-password.txt"|"${CONFIG_DIR}/validator-password.txt")
+      chown root:gyds "$SECRET"
+      chmod 640 "$SECRET"
+      ;;
+    *)
+      chown root:root "$SECRET"
+      chmod 600 "$SECRET"
+      ;;
+  esac
 done
-log "Keystore and password files locked down (700/600)."
+log "Keystore and password files locked down; only the node signing password is readable by the gyds service."
 
 # --- Log rotation ---
 cat > "/etc/logrotate.d/${SERVICE_NAME}" <<LOGROTATE
