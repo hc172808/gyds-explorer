@@ -18,3 +18,4 @@
 - [GYDS mainnet supply](gyds-token-supply.md) — mainnet genesis targets 3B native GYDS; an existing chain's supply cannot be changed by rebuilding.
 - [Testnet DEX scope](dex-testnet-scope.md) — keep swaps testnet-only and never treat a testnet “USDT” ticker as verified Tether.
 - [Bun override limits](bun-overrides.md) — Bun can ignore nested or version-scoped overrides; verify resolved packages in both lockfiles.
+- [GYDS signer password access](gyds-node-password-permissions.md) — Geth needs service-group traversal of the config directory and read access to its signer password file.
