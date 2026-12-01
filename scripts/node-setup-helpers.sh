@@ -1,5 +1,42 @@
 #!/usr/bin/env bash
 
+gyds_is_valid_ipv4() {
+  local address="${1:-}" octet
+  local -a octets=()
+  [[ "$address" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  IFS='.' read -r -a octets <<< "$address"
+  [ "${#octets[@]}" -eq 4 ] || return 1
+  for octet in "${octets[@]}"; do
+    [ "${#octet}" -le 3 ] || return 1
+    (( 10#${octet} <= 255 )) || return 1
+  done
+}
+
+gyds_is_valid_ipv4_cidr() {
+  local value="${1:-}" address prefix
+  [[ "$value" == */* ]] || return 1
+  address="${value%/*}"
+  prefix="${value##*/}"
+  gyds_is_valid_ipv4 "$address" || return 1
+  [[ "$prefix" =~ ^[0-9]{1,2}$ ]] || return 1
+  (( 10#${prefix} <= 32 ))
+}
+
+gyds_interface_ipv4_addresses() {
+  local interface="${1:-}"
+  [ -n "$interface" ] || return 1
+  ip -o -4 addr show dev "$interface" 2>/dev/null |
+    awk '{ split($4, address, "/"); if (address[1] !~ /^127\./ && address[1] !~ /^169\.254\./) print address[1] }'
+}
+
+gyds_ufw_delete_simple_rule() {
+  local action="${1:-}" port="${2:-}" attempt
+  [ -n "$action" ] && [ -n "$port" ] || return 1
+  for attempt in {1..20}; do
+    ufw --force delete "$action" "$port" >/dev/null 2>&1 || break
+  done
+}
+
 gyds_geth_supports_flag() {
   local binary="${1:-}"
   local flag="${2:-}"

@@ -88,6 +88,11 @@ RPC_PORT=8545
 WS_PORT=8546
 P2P_PORT=30303
 METRICS_PORT=6060
+P2P_ADVERTISE_IP="${P2P_ADVERTISE_IP:-}"
+P2P_FIREWALL_SCOPE="${P2P_FIREWALL_SCOPE:-}"
+P2P_VPN_INTERFACE="${P2P_VPN_INTERFACE:-}"
+P2P_VPN_CIDR="${P2P_VPN_CIDR:-}"
+RPC_VPN_BIND_IP="${RPC_VPN_BIND_IP:-}"
 
 # These will be populated based on node type selection
 MAIN_NODE_IP=""
@@ -124,6 +129,11 @@ HEALTH_STALL_SECONDS="${HEALTH_STALL_SECONDS:-300}"
 #   MAIN_NODE_IP        IP of the main node
 #   MAIN_NODE_ENODE     enode://... URL of the main node
 #   FULL_NODE_IPS       comma-separated IPs of full nodes (for lite)
+#   P2P_ADVERTISE_IP    IPv4 address other peers can reach (VPN IP for VPN peers)
+#   P2P_FIREWALL_SCOPE  public | vpn | manual
+#   P2P_VPN_INTERFACE   VPN interface, for example wg0
+#   P2P_VPN_CIDR        VPN peer subnet, for example 10.20.0.0/24
+#   RPC_VPN_BIND_IP     optional local VPN IP for private remote RPC access
 #   BOOTNODE_ENODE      alias for MAIN_NODE_ENODE (used by Admin Dashboard)
 #   VALIDATOR_ADDRESS   0x... signing account address (validator only)
 #   NATIVE_DECIMALS     native GYDS precision (must remain 18)
@@ -169,6 +179,11 @@ for ENV_FILE in "${ENV_FILES[@]}"; do
         MAIN_NODE_ENODE)    [ -z "$MAIN_NODE_ENODE"   ] && MAIN_NODE_ENODE="$val" ;;
         BOOTNODE_ENODE)     [ -z "$MAIN_NODE_ENODE"   ] && MAIN_NODE_ENODE="$val" ;;
         FULL_NODE_IPS)      [ -z "$FULL_NODE_IPS"     ] && FULL_NODE_IPS="$val" ;;
+        P2P_ADVERTISE_IP)    P2P_ADVERTISE_IP="${val:-$P2P_ADVERTISE_IP}" ;;
+        P2P_FIREWALL_SCOPE) P2P_FIREWALL_SCOPE="${val:-$P2P_FIREWALL_SCOPE}" ;;
+        P2P_VPN_INTERFACE)  P2P_VPN_INTERFACE="${val:-$P2P_VPN_INTERFACE}" ;;
+        P2P_VPN_CIDR)       P2P_VPN_CIDR="${val:-$P2P_VPN_CIDR}" ;;
+        RPC_VPN_BIND_IP)    RPC_VPN_BIND_IP="${val:-$RPC_VPN_BIND_IP}" ;;
         VALIDATOR_ADDRESS)  [ -z "$VALIDATOR_ADDRESS" ] && VALIDATOR_ADDRESS="$val" ;;
         CHAIN_ID)           CHAIN_ID="$val" ;;
         NETWORK_ID)         NETWORK_ID="${val:-$CHAIN_ID}" ;;
@@ -331,6 +346,10 @@ case "${PUBLIC_RPC,,}" in
   yes|no) PUBLIC_RPC="${PUBLIC_RPC,,}" ;;
   *) err "PUBLIC_RPC must be yes or no; found '${PUBLIC_RPC}'." ;;
 esac
+case "${P2P_FIREWALL_SCOPE,,}" in
+  ""|public|vpn|manual) P2P_FIREWALL_SCOPE="${P2P_FIREWALL_SCOPE,,}" ;;
+  *) err "P2P_FIREWALL_SCOPE must be public, vpn, or manual; found '${P2P_FIREWALL_SCOPE}'." ;;
+esac
 case "${GYDS_RPC_MODE,,}" in
   local|remote|auto) ;;
   *) err "GYDS_RPC_MODE must be local, remote, or auto; found '${GYDS_RPC_MODE}'." ;;
@@ -441,6 +460,94 @@ apt-get install -y curl wget git build-essential software-properties-common \
 
 log "System dependencies installed."
 
+# ---------- P2P and optional VPN RPC addressing ----------
+SERVER_IP=$(curl -sf --max-time 5 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
+[ -n "$SERVER_IP" ] || err "Could not determine a default server IP. Set P2P_ADVERTISE_IP in node.env."
+
+if [ -z "$P2P_FIREWALL_SCOPE" ]; then
+  if [ -t 0 ]; then
+    read -r -p "P2P firewall scope [public/vpn/manual] (public): " P2P_FIREWALL_SCOPE
+  fi
+  P2P_FIREWALL_SCOPE="${P2P_FIREWALL_SCOPE:-public}"
+fi
+P2P_FIREWALL_SCOPE="${P2P_FIREWALL_SCOPE,,}"
+case "$P2P_FIREWALL_SCOPE" in
+  public|vpn|manual) ;;
+  *) err "P2P firewall scope must be public, vpn, or manual." ;;
+esac
+
+if [ "$P2P_FIREWALL_SCOPE" = "vpn" ] || [ -n "$RPC_VPN_BIND_IP" ]; then
+  if [ -z "$P2P_VPN_INTERFACE" ] && [ -t 0 ]; then
+    read -r -p "VPN interface name (for example wg0): " P2P_VPN_INTERFACE
+  fi
+  [[ "$P2P_VPN_INTERFACE" =~ ^[a-zA-Z0-9_.:-]+$ ]] ||
+    err "Set P2P_VPN_INTERFACE to the VPN network interface name."
+  ip link show dev "$P2P_VPN_INTERFACE" >/dev/null 2>&1 ||
+    err "VPN interface '${P2P_VPN_INTERFACE}' does not exist on this server."
+
+  if [ -z "$P2P_VPN_CIDR" ] && [ -t 0 ]; then
+    read -r -p "VPN peer subnet in CIDR form (for example 10.20.0.0/24): " P2P_VPN_CIDR
+  fi
+  gyds_is_valid_ipv4_cidr "$P2P_VPN_CIDR" ||
+    err "Set P2P_VPN_CIDR to a valid IPv4 subnet, such as 10.20.0.0/24."
+
+  VPN_INTERFACE_IPS="$(gyds_interface_ipv4_addresses "$P2P_VPN_INTERFACE")"
+  [ -n "$VPN_INTERFACE_IPS" ] ||
+    err "No IPv4 address is assigned to VPN interface '${P2P_VPN_INTERFACE}'."
+else
+  VPN_INTERFACE_IPS=""
+fi
+
+if [ -z "$P2P_ADVERTISE_IP" ]; then
+  if [ "$P2P_FIREWALL_SCOPE" = "vpn" ]; then
+    P2P_ADVERTISE_IP="$(printf '%s\n' "$VPN_INTERFACE_IPS" | head -n 1)"
+  else
+    P2P_ADVERTISE_IP="$SERVER_IP"
+  fi
+fi
+gyds_is_valid_ipv4 "$P2P_ADVERTISE_IP" ||
+  err "P2P_ADVERTISE_IP must be a valid IPv4 address; found '${P2P_ADVERTISE_IP}'."
+if [ "$P2P_FIREWALL_SCOPE" = "vpn" ]; then
+  case " ${VPN_INTERFACE_IPS} " in
+    *" ${P2P_ADVERTISE_IP} "*) ;;
+    *) err "P2P_ADVERTISE_IP=${P2P_ADVERTISE_IP} is not assigned to VPN interface ${P2P_VPN_INTERFACE}." ;;
+  esac
+fi
+
+if [ -n "$RPC_VPN_BIND_IP" ]; then
+  [ "$PUBLIC_RPC" = "no" ] ||
+    err "RPC_VPN_BIND_IP requires PUBLIC_RPC=no; choose VPN-only or public RPC, not both."
+  case " ${VPN_INTERFACE_IPS} " in
+    *" ${RPC_VPN_BIND_IP} "*) ;;
+    *) err "RPC_VPN_BIND_IP=${RPC_VPN_BIND_IP} is not assigned to VPN interface ${P2P_VPN_INTERFACE}." ;;
+  esac
+fi
+
+if [ "$P2P_FIREWALL_SCOPE" = "vpn" ] && [ "$PUBLIC_RPC" = "no" ] &&
+   [ "$NODE_TYPE" != "main" ] && [ "$NODE_TYPE" != "validator" ] &&
+   [ -z "$RPC_VPN_BIND_IP" ] && [ -t 0 ]; then
+  read -r -p "Optional: bind RPC to a VPN IP for remote API access (blank keeps it local): " RPC_VPN_BIND_IP
+  if [ -n "$RPC_VPN_BIND_IP" ]; then
+    case " ${VPN_INTERFACE_IPS} " in
+      *" ${RPC_VPN_BIND_IP} "*) ;;
+      *) err "RPC_VPN_BIND_IP=${RPC_VPN_BIND_IP} is not assigned to VPN interface ${P2P_VPN_INTERFACE}." ;;
+    esac
+  fi
+fi
+
+if [ "$P2P_FIREWALL_SCOPE" = "vpn" ]; then
+  info "P2P will advertise ${P2P_ADVERTISE_IP} and accept peers only from ${P2P_VPN_CIDR} on ${P2P_VPN_INTERFACE}."
+  if [ -n "$RPC_VPN_BIND_IP" ]; then
+    info "RPC/WS will bind to VPN address ${RPC_VPN_BIND_IP}; access is scoped to the VPN subnet."
+  else
+    info "RPC/WS will remain local-only. Set RPC_VPN_BIND_IP to allow a separate VPN-connected API server."
+  fi
+elif [ "$P2P_FIREWALL_SCOPE" = "manual" ]; then
+  warn "P2P firewall rules will not be opened automatically; configure the host and provider firewalls yourself."
+else
+  info "P2P will advertise ${P2P_ADVERTISE_IP}; TCP and UDP port ${P2P_PORT} will be opened broadly."
+fi
+
 # ============================================================
 # STEP 2: Install Geth (Go-Ethereum)
 # ============================================================
@@ -543,8 +650,9 @@ if [ "$NODE_TYPE" = "main" ]; then
     [ -n "$ADMIN_WALLET" ] || err "Failed to create the admin wallet. Output was:\n${ADMIN_OUTPUT}"
     ADMIN_WALLET_CREATED="yes"
     log "Admin wallet created: ${ADMIN_WALLET}"
+    warn "The wallet key stays encrypted in the Geth keystore. Use the dedicated admin-key export helper only if you need to import it into a wallet."
+    warn "Never export or import the separate MAIN block-signing account."
     warn "Keystore: ${DATA_DIR}/keystore  •  Password: ${CONFIG_DIR}/admin-password.txt"
-    warn "Export this key and back it up — it controls the Admin Dashboard."
   else
     log "Using operator-supplied admin wallet: ${ADMIN_WALLET}"
   fi
@@ -632,8 +740,6 @@ fi
 # ============================================================
 header "Step 5/9: Environment Configuration"
 
-SERVER_IP=$(curl -sf --max-time 5 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
-
 cat > "${CONFIG_DIR}/node.env" <<NODEENV
 # ============================================================
 # GYDS Node Configuration
@@ -644,6 +750,11 @@ cat > "${CONFIG_DIR}/node.env" <<NODEENV
 NODE_TYPE=${NODE_TYPE}
 NODE_NAME=${NODE_NAME}
 NODE_IP=${SERVER_IP}
+P2P_ADVERTISE_IP=${P2P_ADVERTISE_IP}
+P2P_FIREWALL_SCOPE=${P2P_FIREWALL_SCOPE}
+P2P_VPN_INTERFACE=${P2P_VPN_INTERFACE}
+P2P_VPN_CIDR=${P2P_VPN_CIDR}
+RPC_VPN_BIND_IP=${RPC_VPN_BIND_IP}
 
 # ---------- Chain Settings ----------
 NETWORK_ENV=${NETWORK_ENV}
@@ -694,7 +805,7 @@ CACHE_SIZE=1024
 MAX_PEERS=50
 
 # ---------- Security ----------
-# yes = RPC/WS ports opened to the internet, no = localhost/VPN only
+# yes = RPC/WS ports opened broadly; no = localhost unless RPC_VPN_BIND_IP is set
 PUBLIC_RPC=${PUBLIC_RPC}
 
 # ---------- Backups & health ----------
@@ -767,6 +878,11 @@ if [ "${PUBLIC_RPC}" = "yes" ]; then
   WS_BIND_ADDR="0.0.0.0"
   HTTP_VHOSTS="*"
   WS_ORIGINS="*"
+elif [ -n "$RPC_VPN_BIND_IP" ]; then
+  RPC_BIND_ADDR="$RPC_VPN_BIND_IP"
+  WS_BIND_ADDR="$RPC_VPN_BIND_IP"
+  HTTP_VHOSTS="*"
+  WS_ORIGINS="*"
 fi
 
 case "$NODE_TYPE" in
@@ -783,7 +899,7 @@ case "$NODE_TYPE" in
     GETH_ARGS+=" --password ${CONFIG_DIR}/account-password.txt"
     GETH_ARGS+=" --allow-insecure-unlock"
     GETH_ARGS+=" --maxpeers 100"
-    GETH_ARGS+=" --nat extip:${SERVER_IP}"
+    GETH_ARGS+=" --nat extip:${P2P_ADVERTISE_IP}"
     GETH_ARGS+=" --syncmode full"
     GETH_ARGS+=" --gcmode archive"
     ;;
@@ -798,7 +914,7 @@ case "$NODE_TYPE" in
     GETH_ARGS+=" --syncmode full"
     GETH_ARGS+=" --gcmode full"
     GETH_ARGS+=" --maxpeers 50"
-    GETH_ARGS+=" --nat extip:${SERVER_IP}"
+    GETH_ARGS+=" --nat extip:${P2P_ADVERTISE_IP}"
     if [ -n "$MAIN_NODE_ENODE" ]; then
       GETH_ARGS+=" --bootnodes ${MAIN_NODE_ENODE}"
     fi
@@ -814,7 +930,7 @@ case "$NODE_TYPE" in
     GETH_ARGS+=" --syncmode full"
     GETH_ARGS+=" --gcmode archive"
     GETH_ARGS+=" --maxpeers 50"
-    GETH_ARGS+=" --nat extip:${SERVER_IP}"
+    GETH_ARGS+=" --nat extip:${P2P_ADVERTISE_IP}"
     if [ -n "$MAIN_NODE_ENODE" ]; then
       GETH_ARGS+=" --bootnodes ${MAIN_NODE_ENODE}"
     fi
@@ -829,7 +945,7 @@ case "$NODE_TYPE" in
     GETH_ARGS+=" --ws.origins ${WS_ORIGINS}"
     GETH_ARGS+=" --syncmode light"
     GETH_ARGS+=" --maxpeers 25"
-    GETH_ARGS+=" --nat extip:${SERVER_IP}"
+    GETH_ARGS+=" --nat extip:${P2P_ADVERTISE_IP}"
     if [ -n "$MAIN_NODE_ENODE" ]; then
       GETH_ARGS+=" --bootnodes ${MAIN_NODE_ENODE}"
     fi
@@ -843,7 +959,7 @@ case "$NODE_TYPE" in
     GETH_ARGS+=" --syncmode full"
     GETH_ARGS+=" --gcmode archive"
     GETH_ARGS+=" --maxpeers 50"
-    GETH_ARGS+=" --nat extip:${SERVER_IP}"
+    GETH_ARGS+=" --nat extip:${P2P_ADVERTISE_IP}"
     GETH_ARGS+=" --mine"
     GETH_ARGS+=" --miner.etherbase ${VALIDATOR_ADDRESS}"
     GETH_ARGS+=" --unlock ${VALIDATOR_ADDRESS}"
@@ -998,20 +1114,62 @@ header "Step 7/9: Configuring Firewall"
 ufw default deny incoming 2>/dev/null || true
 ufw default allow outgoing 2>/dev/null || true
 ufw allow ssh 2>/dev/null || true
-ufw allow "${P2P_PORT}/tcp" 2>/dev/null || true
-ufw allow "${P2P_PORT}/udp" 2>/dev/null || true
+
+case "$P2P_FIREWALL_SCOPE" in
+  public)
+    ufw allow "${P2P_PORT}/tcp" 2>/dev/null || true
+    ufw allow "${P2P_PORT}/udp" 2>/dev/null || true
+    warn "P2P TCP/UDP ${P2P_PORT} is allowed on all interfaces. Restrict the cloud firewall too if peers should be public-only."
+    ;;
+  vpn)
+    # Remove broad legacy rules before adding the interface/subnet-scoped rules.
+    gyds_ufw_delete_simple_rule allow "${P2P_PORT}/tcp"
+    gyds_ufw_delete_simple_rule allow "${P2P_PORT}/udp"
+    gyds_ufw_delete_simple_rule deny "${P2P_PORT}/tcp"
+    gyds_ufw_delete_simple_rule deny "${P2P_PORT}/udp"
+    ufw allow in on "$P2P_VPN_INTERFACE" from "$P2P_VPN_CIDR" to any port "$P2P_PORT" proto tcp 2>/dev/null ||
+      err "Could not add the VPN-only TCP P2P rule; check UFW and the interface/subnet values."
+    ufw allow in on "$P2P_VPN_INTERFACE" from "$P2P_VPN_CIDR" to any port "$P2P_PORT" proto udp 2>/dev/null ||
+      err "Could not add the VPN-only UDP P2P rule; check UFW and the interface/subnet values."
+    log "P2P is restricted to ${P2P_VPN_CIDR} on ${P2P_VPN_INTERFACE}."
+    warn "Also restrict port ${P2P_PORT} in your cloud/provider firewall; UFW cannot change provider rules."
+    ;;
+  manual)
+    warn "P2P firewall rules were not changed. Confirm TCP and UDP ${P2P_PORT} are allowed only from intended peers."
+    ;;
+esac
 
 if [ "$NODE_TYPE" = "validator" ]; then
-  info "Validator: only P2P (${P2P_PORT}) opened. RPC stays on localhost."
+  gyds_ufw_delete_simple_rule allow "${RPC_PORT}/tcp"
+  gyds_ufw_delete_simple_rule allow "${WS_PORT}/tcp"
+  info "Validator: RPC stays on localhost."
+elif [ "$NODE_TYPE" = "main" ]; then
+  gyds_ufw_delete_simple_rule allow "${RPC_PORT}/tcp"
+  gyds_ufw_delete_simple_rule allow "${WS_PORT}/tcp"
+  info "MAIN authority RPC stays on localhost."
 elif [ "${PUBLIC_RPC,,}" = "yes" ]; then
+  gyds_ufw_delete_simple_rule deny "${RPC_PORT}/tcp"
+  gyds_ufw_delete_simple_rule deny "${WS_PORT}/tcp"
   ufw allow "${RPC_PORT}/tcp" 2>/dev/null || true
   ufw allow "${WS_PORT}/tcp" 2>/dev/null || true
   warn "PUBLIC_RPC=yes — RPC (${RPC_PORT}) and WS (${WS_PORT}) are open to the internet."
   warn "Put Nginx (rate limiting + TLS + method allow-list) in front of this node."
+elif [ -n "$RPC_VPN_BIND_IP" ]; then
+  gyds_ufw_delete_simple_rule allow "${RPC_PORT}/tcp"
+  gyds_ufw_delete_simple_rule allow "${WS_PORT}/tcp"
+  gyds_ufw_delete_simple_rule deny "${RPC_PORT}/tcp"
+  gyds_ufw_delete_simple_rule deny "${WS_PORT}/tcp"
+  ufw allow in on "$P2P_VPN_INTERFACE" from "$P2P_VPN_CIDR" to any port "$RPC_PORT" proto tcp 2>/dev/null ||
+    err "Could not add the VPN-only HTTP RPC rule."
+  ufw allow in on "$P2P_VPN_INTERFACE" from "$P2P_VPN_CIDR" to any port "$WS_PORT" proto tcp 2>/dev/null ||
+    err "Could not add the VPN-only WebSocket RPC rule."
+  log "RPC/WS are bound to ${RPC_VPN_BIND_IP} and allowed only from ${P2P_VPN_CIDR} on ${P2P_VPN_INTERFACE}."
 else
+  gyds_ufw_delete_simple_rule allow "${RPC_PORT}/tcp"
+  gyds_ufw_delete_simple_rule allow "${WS_PORT}/tcp"
   ufw deny "${RPC_PORT}/tcp" 2>/dev/null || true
   ufw deny "${WS_PORT}/tcp" 2>/dev/null || true
-  info "RPC/WS restricted to localhost and the VPN. Set PUBLIC_RPC=yes to expose them."
+  info "RPC/WS are local-only. Set RPC_VPN_BIND_IP to allow a separate VPN-connected API server."
 fi
 
 ufw --force enable 2>/dev/null || warn "UFW not available or already enabled. Configure firewall manually if needed."
@@ -1022,7 +1180,7 @@ log "Firewall configured."
 # ============================================================
 header "Step 7b/9: Hardening"
 
-# --- Time sync (clock drift breaks PoS/clique block timing) ---
+# --- Time sync (clock drift affects Clique block timing) ---
 systemctl enable --now chrony 2>/dev/null || systemctl enable --now chronyd 2>/dev/null || \
   warn "chrony not available — install an NTP client manually."
 timedatectl set-ntp true 2>/dev/null || true
@@ -1504,6 +1662,8 @@ echo "║                                                          ║"
 printf "║   Name:    %-45s║\n" "${NODE_NAME}"
 printf "║   Type:    %-45s║\n" "${NODE_TYPE^^}"
 printf "║   IP:      %-45s║\n" "${SERVER_IP}"
+printf "║   P2P IP:  %-45s║\n" "${P2P_ADVERTISE_IP}"
+printf "║   P2P FW:  %-45s║\n" "${P2P_FIREWALL_SCOPE}"
 printf "║   Data:    %-45s║\n" "${DATA_DIR}"
 echo "║                                                          ║"
 echo "║   Ports:                                                 ║"
@@ -1522,13 +1682,14 @@ case "$NODE_TYPE" in
     printf "║     Genesis:   %-42s║\n" "${CONFIG_DIR}/genesis.json"
     echo "║                                                          ║"
     printf "║   Main account:   %-39s║\n" "${MAIN_ACCOUNT}"
-    printf "║   Account key:    %-39s║\n" "${CONFIG_DIR}/account-password.txt"
+    printf "║   Main signer password: %-31s║\n" "${CONFIG_DIR}/account-password.txt"
     echo "║                                                          ║"
     printf "║   Admin wallet:   %-39s║\n" "${ADMIN_WALLET}"
     printf "║   Admin label:    %-39s║\n" "${ADMIN_WALLET_LABEL}"
     if [ "$ADMIN_WALLET_CREATED" = "yes" ]; then
       printf "║   Admin key pass: %-39s║\n" "${CONFIG_DIR}/admin-password.txt"
       printf "║   Admin keystore: %-39s║\n" "${DATA_DIR}/keystore"
+      echo "║   Export only through scripts/export-gyds-admin-key.cjs.║"
     fi
     ;;
   full)
@@ -1538,16 +1699,32 @@ case "$NODE_TYPE" in
     ;;
   rpc|boost)
     printf "║   Syncing from MAIN: %-37s║\n" "${MAIN_NODE_IP}"
-    echo "║   Public RPC endpoint for wallets/websites.              ║"
-    printf "║     HTTP RPC: %-43s║\n" "http://${SERVER_IP}:${RPC_PORT}"
-    printf "║     WS RPC:   %-43s║\n" "ws://${SERVER_IP}:${WS_PORT}"
+    echo "║   RPC clients should use a protected HTTPS/WSS gateway.  ║"
+    if [ "${PUBLIC_RPC}" = "yes" ]; then
+      printf "║     HTTP listener: %-38s║\n" "http://${SERVER_IP}:${RPC_PORT}"
+      printf "║     WS listener:   %-38s║\n" "ws://${SERVER_IP}:${WS_PORT}"
+    elif [ -n "$RPC_VPN_BIND_IP" ]; then
+      printf "║     HTTP listener: %-38s║\n" "http://${RPC_VPN_BIND_IP}:${RPC_PORT}"
+      printf "║     WS listener:   %-38s║\n" "ws://${RPC_VPN_BIND_IP}:${WS_PORT}"
+    else
+      printf "║     HTTP listener: %-38s║\n" "http://127.0.0.1:${RPC_PORT}"
+      printf "║     WS listener:   %-38s║\n" "ws://127.0.0.1:${WS_PORT}"
+    fi
     ;;
   lite)
     printf "║   Syncing from FULL nodes: %-31s║\n" "${FULL_NODE_IPS}"
     echo "║                                                          ║"
     echo "║   Wallets & websites connect to:                         ║"
-    printf "║     HTTP RPC: %-43s║\n" "http://${SERVER_IP}:${RPC_PORT}"
-    printf "║     WS RPC:   %-43s║\n" "ws://${SERVER_IP}:${WS_PORT}"
+    if [ "${PUBLIC_RPC}" = "yes" ]; then
+      printf "║     HTTP RPC: %-43s║\n" "http://${SERVER_IP}:${RPC_PORT}"
+      printf "║     WS RPC:   %-43s║\n" "ws://${SERVER_IP}:${WS_PORT}"
+    elif [ -n "$RPC_VPN_BIND_IP" ]; then
+      printf "║     HTTP RPC: %-43s║\n" "http://${RPC_VPN_BIND_IP}:${RPC_PORT}"
+      printf "║     WS RPC:   %-43s║\n" "ws://${RPC_VPN_BIND_IP}:${WS_PORT}"
+    else
+      printf "║     HTTP RPC: %-43s║\n" "http://127.0.0.1:${RPC_PORT}"
+      printf "║     WS RPC:   %-43s║\n" "ws://127.0.0.1:${WS_PORT}"
+    fi
     echo "║                                                          ║"
     echo "║   Configure this node on the API server:                 ║"
     echo "║     Admin → Nodes or GYDS_REMOTE_RPC_URL                 ║"
@@ -1584,6 +1761,11 @@ case "$NODE_TYPE" in
     echo "  3. Copy genesis.json + enode to other nodes"
     echo "  4. Configure the API server to reach this node in Admin → Nodes"
     echo "     or set GYDS_REMOTE_RPC_URL in the API server's .env"
+    if [ "$ADMIN_WALLET_CREATED" = "yes" ]; then
+      echo "  5. To import the generated Admin wallet, use the offline helper:"
+      echo "     sudo npm run gyds:export-admin-key -- --out /dev/shm/gyds-admin-key.txt"
+      echo "     Never export the MAIN signing account."
+    fi
     ;;
   full)
     echo "  1. Verify genesis.json matches the MAIN node"
@@ -1593,21 +1775,21 @@ case "$NODE_TYPE" in
   rpc)
     echo "  1. Verify genesis.json matches the MAIN node"
     echo "  2. Wait for sync:           gyds-console → eth.syncing"
-    printf "  3. Point wallets/websites to: http://%s:%s\n" "${SERVER_IP}" "${RPC_PORT}"
+    echo "  3. Put a protected HTTPS/WSS reverse proxy in front for public clients."
     echo "  4. Add this RPC in the API server's Admin → Nodes"
     echo "     or set GYDS_REMOTE_RPC_URL in the API server's .env"
     ;;
   boost)
     echo "  1. Verify genesis.json matches the MAIN node"
     echo "  2. Wait for sync:           gyds-console → eth.syncing"
-    printf "  3. Point wallets/websites to: http://%s:%s\n" "${SERVER_IP}" "${RPC_PORT}"
+    echo "  3. Put a protected HTTPS/WSS reverse proxy in front for public clients."
     echo "  4. Add this RPC in the API server's Admin → Nodes"
     echo "     or set GYDS_REMOTE_RPC_URL_2 in the API server's .env"
     ;;
   lite)
     printf "  1. Add full node enodes to %s/geth/static-nodes.json\n" "${DATA_DIR}"
     echo "  2. Restart:                 gyds-restart"
-    printf "  3. Point wallets to:        http://%s:%s\n" "${SERVER_IP}" "${RPC_PORT}"
+    echo "  3. Use a protected HTTPS/WSS gateway for public wallet traffic."
     echo "  4. Add this RPC in the API server's Admin → Nodes"
     echo "     or set GYDS_REMOTE_RPC_URL in the API server's .env"
     ;;
