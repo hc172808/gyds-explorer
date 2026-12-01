@@ -8,9 +8,10 @@
     "npm": ">=10"
   },
   "scripts": {
-    "dev": "export NODE_ENV=development && npm run build && npm run start",
+    "dev": "bash ../../scripts/replit-api-dev.sh",
     "build": "node ./build.mjs",
-    "start": "node --env-file=../../.env --enable-source-maps ./dist/index.mjs",
+    "start": "node --env-file-if-exists=../../.env --enable-source-maps ./dist/index.mjs",
+    "seed:admin": "node --env-file-if-exists=../../.env ./scripts/seed-admin.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -31,7 +32,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^25.3.3",
-    "esbuild": "0.27.3",
+    "esbuild": "0.25.8",
     "esbuild-plugin-pino": "^2.3.3",
     "pino-pretty": "^13.1.3",
     "thread-stream": "3.1.0"

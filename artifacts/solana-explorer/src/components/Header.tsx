@@ -1,7 +1,16 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Search, Menu, X, Github, Globe, ChevronDown } from "lucide-react";
 import { useState } from "react";
+import { useEffect } from "react";
 import { useNetwork, NetworkType } from "@/contexts/NetworkContext";
+import WalletAuthButton from "@/components/WalletAuthButton";
+import { NETWORK_CHAIN_IDS } from "@/lib/networkConfig";
+import {
+  getStoredSession,
+  isPrivilegedSession,
+  SESSION_CHANGE_EVENT_NAME,
+  type WalletSession,
+} from "@/lib/session";
 
 const NETWORK_OPTIONS: { label: string; value: NetworkType; color: string }[] = [
   { label: "Mainnet", value: "mainnet", color: "bg-primary" },
@@ -11,6 +20,7 @@ const NETWORK_OPTIONS: { label: string; value: NetworkType; color: string }[] = 
 
 const NAV_LINKS = [
   { label: "Wallet", to: "/wallet" },
+  { label: "About Coins", to: "/about-coins" },
   { label: "Programs", to: "/programs" },
   { label: "Supply", to: "/supply" },
   { label: "Inspector", to: "/inspector" },
@@ -23,10 +33,29 @@ const Header = () => {
   const [query, setQuery] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [networkOpen, setNetworkOpen] = useState(false);
+  const [session, setSession] = useState<WalletSession | null>(null);
   const navigate = useNavigate();
   const { networkType, setNetworkType, customRpcUrl, setCustomRpcUrl } = useNetwork();
 
   const currentNetwork = NETWORK_OPTIONS.find((n) => n.value === networkType)!;
+  const showPrivilegedControls = session !== null && isPrivilegedSession(session);
+  const visibleNetworkOptions = showPrivilegedControls
+    ? NETWORK_OPTIONS
+    : NETWORK_OPTIONS.filter((option) => option.value !== "custom");
+  const showFeatureGates = showPrivilegedControls;
+
+  useEffect(() => {
+    const syncSession = () => setSession(getStoredSession());
+    syncSession();
+    window.addEventListener(SESSION_CHANGE_EVENT_NAME, syncSession);
+    return () => window.removeEventListener(SESSION_CHANGE_EVENT_NAME, syncSession);
+  }, []);
+
+  useEffect(() => {
+    if (showPrivilegedControls || networkType !== "custom") return;
+    setCustomRpcUrl("");
+    setNetworkType("mainnet");
+  }, [networkType, setCustomRpcUrl, setNetworkType, showPrivilegedControls]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +102,7 @@ const Header = () => {
             <button
               onClick={() => setNetworkOpen(!networkOpen)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-secondary text-xs hover:bg-secondary/80 transition-colors"
+              aria-label={`Current network: ${currentNetwork.label}`}
             >
               <span className={`w-2 h-2 rounded-full ${currentNetwork.color} animate-pulse-neon`} />
               <span className="text-foreground hidden sm:inline">{currentNetwork.label}</span>
@@ -82,8 +112,8 @@ const Header = () => {
             {networkOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setNetworkOpen(false)} />
-                <div className="absolute right-0 top-full mt-2 w-56 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden">
-                  {NETWORK_OPTIONS.map((opt) => (
+                <div className="absolute right-0 top-full mt-2 w-64 bg-card border border-border rounded-xl shadow-lg z-50 overflow-hidden">
+                  {visibleNetworkOptions.map((opt) => (
                     <button
                       key={opt.value}
                       onClick={() => {
@@ -95,23 +125,34 @@ const Header = () => {
                       }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${opt.color}`} />
-                      {opt.label}
+                        <span className="flex-1 text-left">{opt.label}</span>
+                        {opt.value !== "custom" && (
+                          <span className="text-[10px] text-muted-foreground font-mono">
+                            {NETWORK_CHAIN_IDS[opt.value]}
+                          </span>
+                        )}
                     </button>
                   ))}
-                  {networkType === "custom" && (
+                  {networkType === "custom" && showPrivilegedControls && (
                     <div className="px-4 py-3 border-t border-border">
                       <input
                         value={customRpcUrl}
                         onChange={(e) => setCustomRpcUrl(e.target.value)}
+                        type="url"
                         placeholder="https://your-rpc-url.com"
                         className="w-full px-3 py-1.5 rounded-md bg-secondary border border-border text-xs font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                       />
+                      <p className="mt-2 text-[10px] text-muted-foreground">
+                        Chain ID is read from your RPC endpoint.
+                      </p>
                     </div>
                   )}
                 </div>
               </>
             )}
           </div>
+
+          <WalletAuthButton />
 
           {/* GitHub link */}
           <a
@@ -137,7 +178,7 @@ const Header = () => {
       {/* Nav bar - desktop */}
       <nav className="hidden md:block border-t border-border bg-card/50">
         <div className="container mx-auto px-4 flex items-center gap-1 py-1">
-          {NAV_LINKS.map((link) => (
+          {NAV_LINKS.filter((link) => link.to !== "/feature-gates" || showFeatureGates).map((link) => (
             <Link
               key={link.to}
               to={link.to}
@@ -174,7 +215,7 @@ const Header = () => {
               </div>
             </form>
             <div className="flex flex-col gap-1">
-              {NAV_LINKS.map((link) => (
+                {NAV_LINKS.filter((link) => link.to !== "/feature-gates" || showFeatureGates).map((link) => (
                 <Link
                   key={link.to}
                   to={link.to}

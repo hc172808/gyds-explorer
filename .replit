@@ -1,17 +1,18 @@
-modules = ["nodejs-20", "bash", "go-1.21", "web"]
+modules = ["bash", "go-1.21", "web", "nodejs-22", "postgresql-16"]
 
 [deployment]
 router = "application"
 deploymentTarget = "autoscale"
 
 [deployment.postBuild]
-args = ["npm", "cache", "clean", "--force"]
+args = ["pnpm", "store", "prune"]
 env = { "CI" = "true" }
 
 [workflows]
 runButton = "Project"
 
 [agent]
+stack = "PNPM_WORKSPACE"
 expertMode = true
 
 [postMerge]
@@ -21,13 +22,15 @@ timeoutMs = 20000
 [userenv]
 
 [userenv.shared]
-RPC_URL = "https://rpc.netlifegy.com"
-RPC_URL_2 = "https://boost.netlifegy.com"
-VITE_RPC_URL = "https://rpc.netlifegy.com"
-VITE_RPC_URL_2 = "https://boost.netlifegy.com"
+API_SERVER_URL = "http://127.0.0.1:8080"
+GYDS_REMOTE_RPC_URL = "https://app.netlifegy.com/api/rpc"
 
 [nix]
 channel = "stable-25_05"
+
+[[ports]]
+localPort = 8080
+externalPort = 8080
 
 [[ports]]
 localPort = 8081

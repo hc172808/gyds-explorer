@@ -1,13 +1,139 @@
-# GYDS Explorer production deployment TODO
+# GYDS Explorer and Blockchain TODO
 
-Use this checklist to prepare and verify the GYDS Explorer for deployment on a
-standalone Ubuntu 22.04 server. Keep the existing application architecture and
-use **npm only**. This document records the requested work; it is not a claim
-that the work has already been completed.
+Use this checklist to track blockchain code review and production deployment.
+Keep the existing application architecture and use **npm only**. This document
+records planned work; unchecked items are not claims that work is complete.
+
+## Progress tracking
+
+- Read this file before development and resume from the first applicable
+  unfinished item.
+- Mark verified completions `[x]`, leave unfinished work `[ ]`, and mark
+  blocked work `[!]` with the reason and what is needed to unblock it.
+- Update this file after each development task while preserving earlier
+  project history.
+
+## Blockchain codebase review — added 2026-11-20
+
+Review every maintained blockchain subsystem before changing it. Keep the
+production Geth node path separate from Replit's disposable test RPC nodes.
+Treat `.migration-backup/blockchain-go/` as an archived prototype, not the
+production node implementation. Do not inspect or copy private keys or secrets.
+
+### Coverage map
+
+- [x] **Chain identity and denominations** — `chain-spec.json`,
+      `node.env.example`, `node.testnet.env.example`,
+      `scripts/check-decimals.mjs`, and the Go chain/network configuration.
+- [x] **Node setup and operations** — `node-setup.sh`, `node-verify.sh`,
+      `pre-launch-check.sh`, `fix-gyds-node-tools.sh`, `deploy.sh`, `update.sh`,
+      `scripts/replit-node.sh`, `scripts/replit-test-node.mjs`,
+      `scripts/src/local-node.mjs`, `scripts/fix-gyds-enode.sh`,
+      `scripts/gyds-enode`, and the node-health/update helper scripts.
+- [x] **API, RPC, and node catalog** — `artifacts/api-server/src/routes/rpc.ts`,
+      `artifacts/api-server/src/routes/nodes.ts`,
+      `artifacts/api-server/src/routes/faucet.ts`, and related network/faucet
+      database schemas and API contracts.
+- [x] **Explorer and wallets** — `artifacts/solana-explorer/src/lib/` network,
+      RPC, wallet-provider, token-deployment, and contract artifact files;
+      block/transaction/wallet pages; and RPC/network/wallet UI components.
+- [x] **Contracts and token assets** — `token-contract.sol`,
+      `contracts/GYDSDexTestnet.sol`,
+      `artifacts/solana-explorer/src/lib/TGYDTestToken.sol`, and their compiled
+      contract artifacts (source/ABI reviewed; bytecode recompilation is
+      blocked because the declared `solc` dependency is not installed here).
+- [x] **Block indexer** — `indexer/indexer.js`, `indexer/helpers.js`, its
+      package manifest, and tests.
+- [x] **Archived Go prototype** — all tracked code and tests under
+      `.migration-backup/blockchain-go/`, including chain/state/transaction
+      rules, consensus, networking, crypto, storage, node entry points, and
+      deployment helpers.
+
+### Review and verification
+
+- [x] Record which files are active production code, local-only test support,
+      generated artifacts, or archived prototypes.
+- [x] Check chain IDs, genesis/network settings, coin units, block/transaction
+      validation, rewards, signature checks, RPC exposure, and wallet routing
+      agree across the active components.
+- [x] Check operational scripts for safe defaults, explicit network selection,
+      reliable failure handling, and protection of persistent node state.
+- [x] Add or update focused tests for confirmed correctness issues; do not
+      change production behavior solely to make a test pass.
+- [!] Run applicable Go tests/race checks, explorer and API tests, indexer
+      tests, type checks, decimal validation, and clean production builds.
+- [x] Fix confirmed issues in small subsystem-sized changes and update this
+      checklist with results and any dependency or live-node blockers.
+- [x] Keep public live-network connection and production deployment work in
+      their separate approval steps.
+
+### Audit results — 2026-11-20
+
+- [x] Active production is the Geth-based node, Express API, React explorer,
+      PostgreSQL node catalog, and PostgreSQL-backed block indexer.
+- [x] Replit disposable RPC simulators and launcher scripts are development
+      support only; generated Solidity JSON files are build outputs; the Go
+      implementation under `.migration-backup/` is an archived prototype.
+- [x] Made block, transaction, and address index writes atomic per block so a
+      partial database failure cannot leave a block cursor ahead of its rows.
+- [x] Enforced Mainnet-only GYD deployment and minting in the shared deployment
+      path and admin mint panel; minting now resolves the authenticated wallet.
+- [x] Queued the Testnet reset marker before clearing faucet cooldown records,
+      preventing a missing or unwritable marker directory from clearing claims.
+- [x] Redacted RPC URL credentials from node verification output and allowed
+      `boost` nodes through pre-launch validation.
+- [x] Corrected the Mainnet token helper's constructor arguments and whole-token
+      supply handling; it now needs only a public deployer address, not a key.
+- [x] Updated the archived Go pending-transaction path to validate against its
+      configured chain ID.
+- [!] The archived Go prototype also has production-blocking limitations:
+      P-256 rather than Ethereum secp256k1 signatures, validator eligibility
+      that does not stop non-validator mining, unverified LiteNode proofs,
+      indexer cursor advancement despite storage errors, and block transactions
+      validated against one pre-block state. Keep this prototype out of service.
+- [!] Full archived Go tests need dependencies blocked in this Replit
+      environment (`goleveldb` and `x/crypto`); dependency-free network and
+      consensus tests pass.
+- [!] The Solidity compiler is declared but absent from installed modules, so
+      compiled bytecode could not be regenerated for artifact comparison.
+- [!] No reachable GYDS Mainnet RPC is configured in this workspace; live-chain
+      verification and publishing remain separate approved work.
+
+### Audit recheck — 2026-11-22
+
+- [x] Classified the maintained Geth setup/operation scripts, Express API and
+      PostgreSQL node catalog, React explorer/wallet, block indexer, and
+      Solidity sources as production code; Replit node launchers/gateways as
+      local test support; Solidity JSON artifacts as generated compiler
+      outputs; and `.migration-backup/blockchain-go/` as archived prototype.
+- [x] Fixed peer-node setup to validate an existing genesis file's chain ID
+      and run `geth init` for it instead of silently skipping initialization.
+- [x] Prevented oversized supply strings from wrapping in Bash integer math
+      before the Mainnet cap and Testnet fixed-supply checks.
+- [x] Made `node-verify.sh` and `pre-launch-check.sh` select the correct
+      Mainnet/Testnet chain and network IDs, RPC/service/data-directory
+      defaults, and Testnet ports; mismatched pre-launch IDs now block launch.
+- [x] Added focused shell-helper and node-verifier regression tests.
+- [x] Explorer tests (31), indexer tests (5), node/setup tests (4), all
+      workspace typechecks, decimal validation, shell syntax checks, explorer
+      production build, and API production build passed.
+- [!] Full archived Go tests are blocked by uncached `goleveldb` and
+      `golang.org/x/crypto`; dependency-free network-identity and consensus
+      tests pass.
+- [!] `npm run compile:tgyd-token` is blocked because `solc` is declared but
+      not installed in this workspace; generated contract bytecode could not
+      be compared with source.
+- [!] Exact Mainnet genesis identity and live Geth behavior remain unverified:
+      chain ID alone does not prove two nodes use the same genesis file, and no
+      reachable Mainnet RPC is configured. Verify a trusted genesis hash on an
+      isolated staging node before promoting additional peers.
+- [!] The production build reports an existing large JavaScript chunk warning;
+      this audit did not change frontend bundling.
 
 ## Target production environment
 
-- [ ] Ubuntu 22.04
+- [!] Ubuntu 22.04 — blocked because this workspace cannot inspect the separate
+      production host; need `lsb_release -a` output from that server.
 - [ ] Node.js `22.18.0` or newer
 - [ ] npm as the package manager
 - [ ] PostgreSQL
@@ -299,13 +425,13 @@ verified before a production deployment.
 - [ ] Treat **GYDSChain** as the network's native coin:
   - Full name: `GYDSChain`
   - Symbol: `GYDS`
-  - Requested initial/max supply: `1,000,000,000 GYDS`
-  - Native decimals: `9` (must be verified against the chain protocol and
+  - Requested mainnet genesis supply target: `3,000,000,000 GYDS`
+  - Native decimals: `18` (must be verified against the chain protocol and
     genesis configuration).
 - [ ] Treat **GYD** as a separate token deployed on GYDSChain:
   - Token name: `GYD` or the final approved full name
   - Symbol: `GYD`
-  - Requested supply: `10,000,000,000 GYD`
+  - Initial supply: `0 GYD`, with owner-authorized minting on demand.
   - Intended value: pegged to USD at `1 GYD = 1 USD`, subject to the backing
     and redemption design below.
 - [ ] Do not represent the native GYDS coin as an ERC-20 contract. Its balance
@@ -313,12 +439,14 @@ verified before a production deployment.
 - [ ] Do not invent a GYD contract address. The address only exists after the
       GYD contract is deployed on chain and the deployment transaction
       confirms.
-- [ ] Document whether each supply is a hard cap or an initial allocation:
-  - GYDS: fixed `1B` genesis supply, or a defined emission schedule.
-  - GYD: fixed `10B` cap, or controlled minting against verified reserves.
+- [ ] Document supply policy before mainnet deployment:
+  - GYDS: `3B` configured genesis allocation; changing an initialized chain's
+    supply requires a separate migration decision.
+  - GYD: zero initial supply and owner-authorized minting on demand; the current
+    contract does not enforce a maximum or verify reserves.
 - [ ] Record the smallest unit and display precision for both assets, and use
       integer base units for all balances and supply calculations:
-  - GYDS: 9 decimals (`1 GYDS = 1,000,000,000` base units).
+  - GYDS: 18 decimals (`1 GYDS = 1,000,000,000,000,000,000` base units).
   - GYD: 6 decimals (`1 GYD = 1,000,000` base units).
 
 ## 14. Add coin logo and project information
@@ -356,15 +484,15 @@ verified before a production deployment.
 
       VITE_NATIVE_COIN_NAME=GYDSChain
       VITE_NATIVE_COIN_SYMBOL=GYDS
-       VITE_NATIVE_COIN_DECIMALS=9
-      VITE_NATIVE_COIN_SUPPLY=1000000000
+       VITE_NATIVE_COIN_DECIMALS=18
+      VITE_NATIVE_COIN_SUPPLY=3000000000
        VITE_NATIVE_COIN_LOGO_URL=/assets/gyds-logo.svg
       VITE_NATIVE_COIN_DESCRIPTION=
       VITE_GYD_NAME=GYD
       VITE_GYD_SYMBOL=GYD
        VITE_GYD_DECIMALS=6
-      VITE_GYD_INITIAL_SUPPLY=10000000000
-      VITE_GYD_MAX_SUPPLY=10000000000
+      VITE_GYD_INITIAL_SUPPLY=0
+      VITE_GYD_MAX_SUPPLY=
       VITE_GYD_PEG_CURRENCY=USD
       VITE_GYD_PEG_VALUE=1
       VITE_GYD_TOKEN_ADDRESS=
@@ -392,14 +520,14 @@ verified before a production deployment.
 - [ ] Locate the actual GYDSChain genesis, node, or protocol configuration
       that controls native coin supply. The explorer alone cannot mint or
       change the native coin supply.
-- [ ] Configure or verify the requested `1,000,000,000 GYDS` supply at the
+- [ ] Configure or verify the requested `3,000,000,000 GYDS` supply at the
       protocol level.
 - [ ] Define the initial distribution:
   - Genesis allocation wallet(s).
   - Treasury, validator, faucet, or ecosystem allocations.
   - Vesting and unlock rules, if any.
   - Transaction-fee policy and whether fees are burned or paid to validators.
-- [ ] Decide whether the 1B amount is fixed forever or whether additional
+- [ ] Decide whether the 3B amount is fixed forever or whether additional
       issuance is possible under consensus rules.
 - [ ] Generate and securely record the genesis/deployment artifacts needed by
       validators. Do not store private keys in the repository.
@@ -412,8 +540,165 @@ verified before a production deployment.
 - [ ] Confirm the production consensus and execution stack:
   - Geth/EVM version and supported hardfork.
   - Consensus mode, validator authority, block time, gas limit, and chain ID.
-  - Native currency decimals fixed at `9` in the protocol configuration.
+  - Native GYDS uses an `18`-decimal base-unit/display convention. EVM does not
+    store native-currency decimal metadata, so every wallet, RPC integration,
+    and gas display must implement the convention consistently.
   - Genesis file, alloc accounts, premines, validator set, and bootnodes.
+
+### Block creation and validation — explanation and current code
+
+A signed transaction does **not** create a block by itself. The RPC node checks
+and relays it into a transaction pool. A block producer selects eligible
+transactions, executes them through the EVM, and proposes a block. The
+consensus engine then decides whether the producer is allowed to seal it.
+Other nodes check the parent, signer/consensus proof, transactions, and resulting
+state before accepting the block. A block can contain transactions, or it can
+be empty; the consensus timing and client policy determine whether empty blocks
+are produced.
+
+**What this repository currently configures:**
+
+- `node-setup.sh` creates a Geth Clique proof-of-authority chain with
+  `clique.period: 5`. The main node and authorized validator nodes run with
+  `--mine`; in this Clique configuration, “mining” means a permitted signer
+  seals a block, not proof-of-work hashing. Validators must be authorized with
+  Clique’s signer-voting mechanism. This setup does not use GYDS staking or
+  proof-of-stake.
+- The five-second Clique period is a block-timing target/minimum, not a promise
+  that a user transaction arrived. Verify the pinned Geth version’s idle/empty
+  block behavior on staging; a growing block height alone does not prove
+  transactions are being processed.
+- The normal Replit API workflow defaults to `REPLIT_USE_MOCK_NODES=1` and runs
+  `scripts/replit-test-node.mjs`. That test service advances a synthetic block
+  height with time and returns deterministic mock data; it does not maintain a
+  real transaction pool, execute transactions, or run consensus. Do not treat
+  its blocks, balances, or transaction hashes as real chain activity.
+- `scripts/replit-node.sh` is a separate disposable Geth/Clique development
+  launcher. `chain-spec.json` only describes coin metadata/decimals; it is not
+  the genesis file or the block-production implementation.
+- `scripts/replit-node.sh` and its API development wrapper now default both
+  chain ID and network ID to `198281` for development. Existing genesis/data
+  directories still need to be checked before reusing them with this default.
+- Both node setup scripts are pinned to Geth 1.13.15 for Clique support. Geth
+  documents Clique as deprecated starting in v1.14; do not upgrade that client
+  without choosing and testing a supported consensus migration.
+
+**Read-only production configuration audit:**
+
+- `node-setup.sh` pins Geth `1.13.15-c5ba367e`, enforces production chain and
+  network IDs `198282`, and generates a Clique genesis with a five-second
+  period, epoch `30000`, and a `30,000,000` gas limit. It activates hardfork
+  rules through London at block zero; later fork rules are not explicitly
+  configured in this genesis template and need a deliberate compatibility
+  decision.
+- The genesis template starts with the main account as its initial Clique
+  signer. Main and validator nodes unlock signer accounts for Geth sealing;
+  key custody and recovery must be designed before production use.
+- Production genesis is generated from the chosen main signer and allocation
+  inputs rather than one checked-in, reviewed artifact. Other nodes are told to
+  copy the main genesis, but the setup does not enforce one expected genesis
+  hash across the network. Archive the exact reviewed genesis and verify the
+  same hash on every node before joining it.
+- `NATIVE_DECIMALS=18` is enforced by the setup script, and genesis allocations
+  multiply whole GYDS by `10^18`. The project decimals checker passes for GYDS
+  `18` and GYD `6`; that verifies repository consistency, not compatibility with
+  generic wallets or external RPC clients.
+- RPC and boost roles default to public RPC. They bind HTTP/WS to all interfaces
+  and allow wildcard host/origin settings; the setup warns operators to put
+  Nginx in front but does not configure TLS, rate limits, or a method allowlist.
+  Do not expose these endpoints publicly without that separate protection.
+- Main and validator signing accounts are unlocked by Geth with
+  `--allow-insecure-unlock`; password files and keystores are stored on the
+  node. File permissions are restricted, but an external signer/HSM, key
+  rotation, and recovery procedure are not configured.
+- London fee-market rules and a 30-million gas limit are configured, but
+  minimum fees, priority-fee policy, block reward/issuance, and fee distribution
+  are not defined as a GYDSChain policy. The Replit mock's fixed fee values are
+  not evidence of real Geth fee behavior.
+- The setup includes log rotation, a local nightly backup, and basic peer/stall
+  health checks. It does not establish off-site encrypted backups, restore
+  drills, externally retained metrics, or the full alert coverage listed below.
+- The normal API workflow still uses the synthetic test node. No Geth binary is
+  installed or cached in this workspace, so real Clique idle-block production,
+  transaction execution, and multi-node validation have not been tested here.
+  Do not treat the mock RPC’s changing block height as staging evidence.
+
+**Consensus and block-lifecycle work to complete later:**
+
+- [ ] Confirm whether production will remain Clique proof-of-authority or move
+      to another supported consensus design. If “stake” is required, specify
+      the actual proof-of-stake engine, stake/deposit rules, validator selection,
+      rewards/penalties, and finality; adding a staking balance alone does not
+      make a Clique chain proof-of-stake.
+- [ ] Decide and document the target block interval and idle policy:
+  - Should authorized signers create empty blocks when the transaction pool is
+    empty, or wait for pending transactions?
+  - What is the acceptable block-time drift and what should the explorer show
+    when no signer is available?
+- [ ] Run a multi-node staging test with no transactions, then with one signed
+      transaction. Record block timestamps/heights, transaction-pool contents,
+      receipt, balances/state before and after, signer identity, and whether all
+      nodes agree on the same canonical head.
+- [ ] Test transaction validation: wrong chain ID, invalid signature, reused
+      nonce, low fee, insufficient balance, gas-limit failure, and duplicate
+      submission. Confirm rejected transactions never change chain state.
+- [ ] Define signer onboarding/removal, required signer participation, key
+      custody/rotation, failover, and monitoring for a stalled chain.
+- [x] Align Replit development chain/network IDs to `198281` and confirm the
+      production setup enforces `198282`. The API RPC returned `0x30689` /
+      `198281` after restart; no standalone Geth data directory existed.
+- [ ] Confirm staging uses `198283` with its own genesis and data directory.
+      Never reuse a data directory across these genesis configurations or reset
+      existing chain data without the explicit reset confirmation.
+
+### Plan 12: Switch safely between Mainnet, Testnet, and custom RPC
+
+Goal: Make the explorer switch between Mainnet (`198282`), Testnet (`198281`),
+and a user-supplied Custom RPC, while Mainnet and Testnet run simultaneously on
+one server with separate services, data directories, and ports. Keep staging
+(`198283`) independent.
+
+- [x] Provide distinct production network targets in the explorer:
+  - Mainnet: chain ID `198282`.
+  - Testnet: chain ID `198281`.
+  - Custom RPC: use the URL entered by the user.
+  Switching targets must change the RPC endpoint and expected chain identity,
+  not only the displayed label.
+- [x] Configure Mainnet and Testnet to run independently on one server:
+  - Use separate node processes/service units, data directories, genesis
+    configurations, logs, and backups. Mainnet uses HTTP/WS/P2P/metrics ports
+    `8545/8546/30303/6060`; Testnet uses `9545/9546/30304/6061`.
+  - Assign and document nonconflicting ports for HTTP RPC, WebSocket RPC, P2P,
+    and metrics/health endpoints. Set the exact port numbers in the deployment
+    configuration and matching firewall rules.
+- [x] Configure separate Mainnet and Testnet RPC endpoints and expected chain
+  IDs in the explorer and API. Validate each endpoint's `eth_chainId` before
+  serving it for the selected network.
+- [ ] Ensure Custom RPC selection routes explorer requests to the entered URL
+  and clearly reports the chain ID returned by that endpoint.
+- [ ] Keep staging chain ID `198283` separate from Testnet `198281`; if staging
+  runs on the same server, give it its own data directory and nonconflicting
+  ports as well.
+- [ ] Verify both nodes run concurrently on one host, their ports do not
+  collide, and the explorer displays data from the selected chain.
+
+- [x] Configure Testnet native coin `TGYDS` with a 1,000,000-token genesis
+  supply and 5,000 TGYDS allocated to the configured admin wallet.
+- [x] Add the Testnet-only `TGYD` token with 5,000 initial tokens for the admin
+  wallet and an immutable 1,000,000-token maximum supply.
+- [x] Add a Testnet faucet button for 100 TGYDS and 100 TGYD per wallet every
+  24 hours, with persistent API rate limits and an on-chain TGYD cooldown.
+- [x] Set the exhaustion policy to reset the whole Testnet when faucet reserves
+  are exhausted. This erases Testnet balances, history, and the TGYD contract.
+- [ ] Add a guarded Testnet-only reset service and define how TGYD is redeployed
+  after each reset; Mainnet state must never be touched.
+- [ ] Initialize the Testnet node and deploy TGYD from the authorized admin
+  wallet; configure the private faucet RPC and deployed token address on the
+  server. This requires a wallet-signed deployment transaction.
+
+- Reference: [Clique consensus specification (EIP-225)](https://eips.ethereum.org/EIPS/eip-225)
+  and [Geth private-network documentation](https://geth.ethereum.org/docs/fundamentals/private-network).
+
 - [ ] Produce a reproducible genesis process:
   - Keep a reviewed genesis template without private keys.
   - Generate genesis artifacts from a clean, documented process.
@@ -440,7 +725,7 @@ verified before a production deployment.
   - Separate authenticated internal RPC for operations.
 - [ ] Configure transaction and gas policy:
   - Minimum gas price, base-fee rules, gas limit, and fee recipient/burn rules.
-  - Verify how 9-decimal GYDS interacts with EVM wallet display and gas math.
+  - Verify how 18-decimal GYDS interacts with EVM wallet display and gas math.
   - Document whether users need GYDS for gas before they can send tokens.
 - [ ] Run health checks for block height, peer count, consensus progress, RPC
       latency, chain ID, genesis hash, disk space, memory, CPU, and clock drift.
@@ -477,7 +762,8 @@ verified before a production deployment.
   - Burning behavior defined for redemption.
   - Ownership and admin roles secured with a multisig or approved custody
       process rather than a personal hot wallet.
-- [ ] Add a hard maximum supply check if GYD must never exceed `10B`.
+- [ ] Define and enforce an on-chain GYD maximum if one is required; the current
+      owner-mintable contract has no maximum supply.
 - [ ] Implement the approved GYD minting model:
   - Minting is on demand only through an authorized on-chain minter role.
   - Admin minting requires a dedicated role, not unrestricted contract owner
@@ -704,7 +990,7 @@ verified before a production deployment.
 
 - [ ] The explorer shows the GYDSChain logo, name, symbol, description, chain
       ID, and official links.
-- [ ] The network's native supply is verified as `1B GYDS` or the approved
+- [ ] The network's native supply is verified as `3B GYDS` or the approved
       final tokenomics.
 - [ ] GYD's final name, symbol, decimals, supply/cap, peg wording, and backing
       model are approved.
@@ -1130,3 +1416,296 @@ protocol balances have been erased.
 - [ ] Legal, custody, stablecoin, consumer-protection, and compliance review
       is complete before enabling real-money purchases or describing GYD as
       USD-pegged.
+### Deployment milestone status — 2026-08-27
+
+- [x] Removed the stale `package-firewall.replit.local` tarball URLs that
+      remained inside `package-lock.json` (they broke `ethers@6.17.0` installs);
+      all resolved URLs now point at `https://registry.npmjs.org/`.
+- [x] Dependency install completes and `ethers` + `dotenv` resolve correctly.
+- [x] Added root `dev` and `start` scripts so the explorer workspace can be
+      served with the required `PORT` / `BASE_PATH` variables (npm only).
+- [x] Fixed a TypeScript error in `artifacts/solana-explorer/src/lib/wallet.ts`
+      (`getRpcUrls` returned `(string | undefined)[]`) that blocked
+      `npm run build`.
+- [x] `npm run build` (typecheck + all workspace builds) now passes end to end.
+- [x] Preview/dev server verified serving HTTP 200 on port 8080.
+- [x] Final repo search: remaining `pnpm` / `replit.local` matches are only in
+      `todo.md`, `attached_assets/` (historical prompts), and
+      `.migration-backup/` — none affect npm install or production deploy.
+      `update.sh` sets `npm_config_registry` to the public registry, which is
+      intentional.
+
+### Continuation log — 2026-08-31
+
+- [x] Split typechecking out of the default `npm run build` (now
+      `npm run build:check`) so the production/preview build finishes inside the
+      build deadline. Full typecheck still runs via `npm run typecheck`.
+- [x] Added a Vite dev proxy for `/api` (override with `API_PROXY_TARGET`,
+      defaults to `http://127.0.0.1:3001`) so local dev hits the API server.
+- [x] Hardened `featureGateApi.ts`: unreachable API now reports
+      "API server unreachable …" instead of a raw `Failed to fetch`, and
+      non-JSON error responses fall back to an `HTTP <status>` message.
+
+## Explorer reliability & correctness backlog — added 2026-09-05
+
+### A. RPC / decimals / UX
+
+- [ ] **Staging end-to-end smoke test** that hits `rpc.netlifegy.com` and
+      `rpc2.netlifegy.com` from a staging environment and verifies chain id,
+      latest block, and a sample transfer render correctly with 18 decimals
+      (run in CI against staging, not the sandbox).
+- [ ] **UI decimals guard**: detect when fetched/assumed GYDS decimals differ
+      from `chain-spec.json` and show a clear warning banner stating the
+      expected decimals instead of silently formatting wrong values.
+- [ ] **Token-aware totals on `/search`**: each address result shows the
+      formatted GYDS balance and transfer count, with pagination over the
+      address's transfers.
+- [ ] **Extend `/tx/:hash`**: display gas used, effective gas price, and total
+      fee, all converted from raw values with the shared decimals-aware
+      formatting utilities.
+- [ ] **RPC caching + rate limiting**: cache repeated calls (latest block,
+      chain id, address/tx detail) with short TTLs, de-duplicate in-flight
+      requests, and throttle bursts so heavy search usage stays fast and
+      stable.
+
+### B. Node files — gaps found in `node-setup.sh` / `node-verify.sh` /
+`check-services.sh` / `node.env.example`
+
+- [ ] Add automated **chain data backup & restore** (periodic snapshot of the
+      datadir/LevelDB plus a documented restore path).
+- [ ] Add **log rotation** (`logrotate` or journald limits) for node logs so
+      disks do not fill on long-running validators.
+- [ ] Add a **node health monitor**: periodic peer count / block-height-stall
+      check with alerting and automatic restart on a stuck node.
+- [ ] Restrict RPC exposure: bind RPC/WS to localhost by default and only open
+      the firewall when the operator explicitly requests a public RPC, plus an
+      RPC method allow-list.
+- [ ] Add **rate limiting / DDoS protection** in front of public RPC nodes.
+- [ ] Add **key/keystore protection**: strict file permissions, optional
+      passphrase file outside the repo, and a documented key rotation path.
+- [ ] Extend `node-verify.sh` to check chain id, sync status, peer count,
+      disk space, and systemd unit state — not just service liveness.
+- [ ] Add a **node upgrade / rollback script** (versioned binary, graceful
+      stop, restart, verify, revert on failure).
+- [ ] Document and script **bootnode/enode registration** so new nodes can
+      join without manual editing.
+- [ ] Add **time sync (chrony/NTP)** setup — clock drift breaks PoS block
+      timing.
+- [ ] Add all node environment variables to `node.env.example` with comments
+      and safe defaults, and validate required ones at startup.
+- [ ] Add a **multi-node integration test** (boot + full + lite node) that
+      verifies block propagation and dual-coin balances before release.
+
+## Node & admin-dashboard backlog — added 2026-09-06
+
+### C. Node configuration & operations
+
+- [ ] **Refresh `node.env.example`**: document every variable used by
+      `node-setup.sh` / `node-verify.sh` (NODE_TYPE, NODE_NAME, CHAIN_ID,
+      NETWORK_ID, DATA_DIR, CONFIG_DIR, LOG_DIR, RPC_PORT, WS_PORT, P2P_PORT,
+      PUBLIC_RPC, RPC_ALLOWED_METHODS, RPC_RATE_LIMIT, MAIN_NODE_IP,
+      MAIN_NODE_ENODE, FULL_NODE_IPS, VALIDATOR_ADDRESS, ADMIN_WALLET,
+      ADMIN_WALLET_LABEL, ADMIN_SUPPLY, EXPLORER_API_URL) with safe defaults,
+      and set `NATIVE_DECIMALS=18`.
+- [x] **GYDS = 18 decimals everywhere**: align explorer formatting, wallet
+      transactions, node scripts, genesis allocation metadata and the decimal
+      guard with `chain-spec.json`; keep GYD at 6.
+- [ ] **Refresh `check-services.sh`**: match current unit names
+      (`gyds-node`, `nginx`, `postgresql`, PM2 `gyds-api` / `gyds-indexer` /
+      `gyds-feature-gates`), respect `PUBLIC_RPC` when deciding whether an
+      external RPC listener is expected, check sync status and peer count, and
+      report the restart/auto-heal state of each unit.
+- [ ] **Public RPC rate limiting & throttling** for the `PUBLIC_RPC=yes` path:
+      Nginx `limit_req` / `limit_conn` zones per IP, request body size caps,
+      method allow-list, upstream timeouts, and a burst policy documented in
+      the env example.
+- [ ] **Key rotation & key operations doc**: keystore file permissions
+      (0600 / 0700 dirs, dedicated user), passphrase file kept outside the
+      repo, step-by-step rotation for validator and admin keys (create new key,
+      register, drain, retire old key), backup and recovery procedure, and what
+      to do on suspected compromise.
+- [ ] **Multi-node integration test**: script that brings up boot + full +
+      lite (+ validator) nodes locally or in CI and asserts peer discovery,
+      block propagation across all nodes, sync progress reaching head, and
+      correct dual-coin balances; fail the run on stall or divergence.
+
+### D. Admin dashboard — node management
+
+- [ ] **Add node from the dashboard with automatic enode discovery**: on save,
+      the API calls the node's RPC (`admin_nodeInfo` / `net_info`) to fetch the
+      enode URL and public key, stores it, and shows an error if unreachable
+      instead of requiring manual entry.
+- [ ] **Bind discovery to `0.0.0.0`** so nodes accept local and LAN peers, while
+      advertising the correct external address; make the bind address and the
+      advertised address separate settings.
+- [ ] **All settings editable from the dashboard or `.env`**: dashboard values
+      override file defaults, with the effective source shown per setting.
+- [ ] **Enable / disable nodes** from the dashboard (already partly present in
+      `artifacts/api-server/src/routes/nodes.ts` — surface it in the UI and make
+      disabling drop the node from public RPC rotation).
+- [ ] **Sync gating**: a node only reports "online"/eligible for traffic once it
+      has fully caught up; a lagging node stays "syncing" and is excluded from
+      the public rotation until complete.
+- [ ] **Sync percentage per node in the dashboard**: poll each node's
+      `eth_syncing` / latest block vs. network head and show a percentage plus
+      blocks-behind, peer count, last-seen time, and version.
+
+### E. Additional items worth covering
+
+- [ ] Node status polling service (background job) so the dashboard reads
+      cached status instead of hitting every node per page load.
+- [ ] Alerting when a node falls behind, loses peers, or goes offline.
+- [ ] Role-scoped admin actions and an audit log of node add/remove/toggle.
+- [ ] Automatic failover: public RPC endpoint list rebuilt from healthy,
+      fully-synced nodes only.
+- [ ] Per-node resource metrics (disk, CPU, memory, datadir size) in the
+      dashboard.
+- [ ] Documented network bootstrap order (boot node first, then full, then
+      lite/validator) and a one-command node join flow using a token from the
+      dashboard.
+
+### F. Observability, security & recovery — added 2026-09-06
+
+- [ ] **Prometheus metrics per node**: expose block height, peer count, sync
+      status, RPC latency and restart count from each node (metrics port,
+      scrape config), plus a **Grafana dashboard** embedded/linked in the
+      explorer admin view.
+- [ ] **Alerting & notifications in the admin dashboard** for stalled sync,
+      falling peer count, failed health checks, and backup/restore errors, with
+      thresholds configurable via `.env` (e.g. `ALERT_MAX_BLOCKS_BEHIND`,
+      `ALERT_MIN_PEERS`, `ALERT_HEALTH_FAIL_COUNT`, notification channel URLs).
+- [ ] **Role-based access control** for the admin dashboard: only authorized
+      roles may add/enable/disable nodes or change `.env` settings; roles stored
+      in a separate `user_roles` table, checked server-side, with an **audit
+      log** recording actor, action, before/after values and timestamp for every
+      change.
+- [ ] **Enode validation & reachability checks on add**: validate enode URL
+      format and public key, attempt a real TCP/UDP connection on the P2P port,
+      and return detailed errors when discovery on `0.0.0.0` or local
+      connectivity fails (which port, which address, what the node replied).
+- [ ] **Backup/restore integration test**: automated run that takes a backup,
+      restores it onto a fresh node, and verifies the chain resumes syncing to
+      the expected block height with the expected peer count.
+- [ ] **Explorer RPC & cache metrics**: instrument the explorer's RPC layer and
+      request cache with Prometheus metrics — RPC call latency (per method/endpoint),
+      cache hit/miss rate, and error counts per RPC host (rpc.netlifegy.com /
+      rpc2.netlifegy.com); add matching **Grafana panels** to the admin view.
+- [ ] **OpenTelemetry tracing**: add tracing across the explorer and admin flows
+      (page load → RPC call spans, cache lookups, admin mutations, failures) and
+      export to Grafana (Tempo/Jaeger) so slow or failing RPC calls can be
+      visualized end-to-end.
+- [ ] **Notification channels for alerts**: configurable channels for email,
+      Slack, and generic webhook (URLs/credentials via `.env` or admin
+      dashboard), plus a **"send test alert" button** per alert type (stalled
+      sync, low peers, failed health check, backup/restore error) in the admin
+      dashboard.
+- [ ] **Scheduled backup verification**: periodic job that verifies backup
+      integrity (checksum/size/schema) and performs a **lightweight restore
+      check** confirming a node can resume syncing to the expected block height;
+      schedule and target height via `.env`, failures routed into the alerting
+      system above.
+
+### G. Pre-launch verification — added 2026-09-07
+
+- [x] **`pre-launch-check.sh`**: single go/no-go script run on a node before it is
+      promoted to production. Verifies env sanity (required vars, node type,
+      GYDS `NATIVE_DECIMALS=18` cross-checked against `chain-spec.json`, GYD 6,
+      no secrets in `node.env`, keystore mode 700, free disk), service active +
+      enabled at boot, NTP sync, required ports listening (RPC/WS localhost-only
+      unless `PUBLIC_RPC=yes`, P2P open, metrics localhost-only), RPC/metrics
+      endpoints responding with matching chain/network id, and sync state
+      (`eth_syncing`, peer count, minimum block height, live block progress,
+      genesis hash). Exits non-zero with a NOT READY verdict on any failure.
+- [x] **Go core debug pass** (`blockchain-go`): fixed a state-DB data race
+      (read paths created accounts under an RLock), made block hashes
+      reproducible (hash field excluded from hashing) and validated on receipt,
+      added a future-timestamp guard, moved the block reward into `AddBlock` so
+      replaying nodes reach identical state, replaced the stubbed tx root with a
+      real Merkle root, fixed a panic-prone state root slice, charged gas in
+      GYDS to the miner, and made `Miner.Stop` idempotent. Added race-enabled
+      unit tests covering all of the above.
+- [ ] Wire `pre-launch-check.sh` into the deploy flow (run automatically after
+      `node-setup.sh` and before a node is marked production in the admin
+      dashboard).
+
+### H. Single chain, two environments (mainnet + testnet) — added 2026-09-08
+
+- [x] **One blockchain, different ports**: testnet and mainnet run the same
+      Guardian Chain codebase/genesis rules on one host, separated only by port
+      and data dir — not by a forked build. Testnet identifier: **198281**
+      (mainnet stays 198282).
+- [x] **Port map**: Mainnet RPC/WS/P2P/metrics `8545/8546/30303/6060`;
+      Testnet `9545/9546/30304/6061`.
+- [x] **`node-setup.sh` `NETWORK_ENV=mainnet|testnet` flag** that selects chain
+      id/port set, data dir (`/var/lib/gyds` vs `/var/lib/gyds-testnet`),
+      service name (`gyds-node` vs `gyds-node-testnet`) and firewall rules.
+- [x] **Explorer network switch** points Testnet at the 198281 endpoint and
+      shows a clear testnet banner; daily 100 TGYDS + 100 TGYD faucet claims are
+      implemented. Automatic reset is requested but not installed until the
+      post-reset TGYD deployment path is defined.
+- [ ] **Admin dashboard**: per-node environment field (mainnet/testnet) and
+      filtering, so nodes of both environments are managed in one place.
+- [x] **Pre-launch + verify scripts**: accept the environment flag and check the
+      correct ports, data directories, service names, and chain/network IDs for
+      Testnet runs.
+
+### I. Wallet sign-in for everyone — added 2026-09-08
+
+- [x] Any wallet can sign in with Web3 (nonce + `personal_sign`), not just
+      admins; admins are detected automatically from the authorized wallet list.
+- [x] After sign-in users are redirected to their dashboard (`/dashboard`),
+      admins to `/admin`.
+- [x] Admin dashboard can edit each coin's logo URL, name and about text
+      (Coin Settings tab, saved server-side).
+
+## Recent verified changes
+
+- [x] Ensure `deploy.sh` exports the database URL it just wrote to `.env` so
+      the Drizzle schema push can connect; shell and dotenv handoff checks pass.
+- [x] Run the app's Git updater on the 15th of each month at 03:00
+      America/Guyana time; the Admin switch still controls whether updates run.
+- [x] Pull the full Git branch, install application dependencies, build the
+      web/API apps, restart configured services, and check health monthly.
+- [x] Add Ubuntu package-list refresh and non-removing package upgrades to
+      scheduled runs; report reboot-required state without rebooting.
+- [x] Align the Admin display, API responses, setup guide and systemd timer
+      with the 15th-of-month schedule; scheduled runs refresh an old timer.
+- [x] Check saved RPC nodes server-side every five seconds and show their
+      connection status only in Admin settings.
+- [x] Use GYDS=18 decimals and GYD=6 in the chain spec, node setup defaults,
+      API, and explorer formatting.
+- [!] Apply and verify the changed timer on the Ubuntu host; this workspace
+      cannot access that server's systemd state. Run `sudo ./update.sh`, then
+      check `systemctl list-timers gyds-explorer-auto-update.timer`.
+
+## Blockchain Go and chain identity review
+
+- [x] Verify active Geth configuration: Mainnet uses chain/network ID `198282`
+      (`0x3068a`), Testnet uses `198281` (`0x30689`), and `node-setup.sh`
+      validates both and writes the selected chain ID to genesis.
+- [x] Confirm the archived Go backup already uses GYDS=18 decimals and
+      GYD=6 decimals.
+- [x] Make the archived Go prototype chain-aware: require Mainnet/Testnet,
+      bind genesis and persisted data to chain identity, reject mismatched peers,
+      and verify chain-bound P-256 signatures.
+- [x] Add secret-safe Step 5 progress and failure diagnostics to `deploy.sh`;
+      a domain is optional and omitted domains use the server IP over HTTP.
+- [!] Run `deploy.sh` again on Ubuntu to confirm Step 5 proceeds; domains are
+      optional. If it stops, provide the new line-numbered error output.
+- [ ] Fix the wallet's Add Network action in Wallet Setup and shared wallet
+      flows; the click currently does not successfully add the selected network.
+- [!] Verify a live Mainnet `eth_chainId` after configuring a reachable RPC;
+      the Replit preview's Mainnet RPC currently returns 502.
+- [!] Run the full archived Go test suite when the Go package firewall permits
+      the pinned dependency; it blocked `golang.org/x/crypto@v0.17.0` for a
+      critical CVE. Do not bypass that block.
+
+### Fresh isolated Testnet rollout — added 2026-11-29
+
+- [x] Updated node setup to install and validate pinned Geth
+      `1.13.15-c5ba367e` for every role, retry the official download, and fail
+      rather than silently use an incompatible PPA build.
+- [ ] On fresh servers, deploy Testnet MAIN first, then FULL, RPC, and LITE;
+      verify the same genesis hash, chain ID `198281`, Geth version, peer/sync
+      health, and local RPC. Publish test RPC only through the separate
+      Cloudflare Tunnel hostname; keep ports `9545/9546` private.

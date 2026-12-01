@@ -14,11 +14,11 @@ workspace layout and uses Nginx for the browser UI.
 | 3001/tcp | API | No; Nginx proxies `/api/` locally |
 | 3002/tcp | Feature-gate service, if installed | No |
 | 30303/tcp + udp | GYDS peer-to-peer traffic | Yes for nodes |
-| 8545/tcp | GYDS HTTP JSON-RPC | Only for `rpc`, `full`, or `lite` nodes |
-| 8546/tcp | GYDS WebSocket RPC | Only for `rpc`, `full`, or `lite` nodes |
+| 8545/tcp | GYDS HTTP JSON-RPC | Only for `rpc`, `boost`, `full`, or `lite` nodes |
+| 8546/tcp | GYDS WebSocket RPC | Only for `rpc`, `boost`, `full`, or `lite` nodes |
 | 5432/tcp | PostgreSQL | No |
 | 6060/tcp | Node metrics | No |
-| 8008/tcp | pgAdmin's local Apache backend | No; use `/pgadmin4/` through Nginx |
+| 8008/tcp | pgAdmin's local Apache backend (only with `--with-pgadmin`) | No; use `/pgadmin4/` through Nginx |
 
 The frontend is a static build. `PORT=8080` during `npm run build` does not
 start a web server. After deployment, use either:
@@ -53,14 +53,73 @@ Deploy with a domain and direct UI port:
 sudo ./deploy.sh example.com --web-port=8080
 ```
 
-The script installs Node.js 22.18 or newer, PostgreSQL, Nginx, PM2, and the
-frontend dependencies. It creates `/var/www/gyds-explorer/dist`, writes the
-server `.env`, configures Nginx, and prints the final URLs.
+The script installs Node.js 22.18 or newer, local PostgreSQL, Nginx, PM2, and
+the workspace dependencies. It prompts for the public Founder wallet address,
+builds the frontend and current API, creates `/var/www/gyds-explorer/dist`,
+writes the server `.env`, configures Nginx, and prints the final URLs. It does
+**not** install or configure Supabase.
+
+pgAdmin is optional and is not installed by the normal command. To explicitly
+install it and expose it at `/pgadmin4`, run:
+
+```bash
+sudo ./deploy.sh --with-pgadmin
+```
+
+The `--with-pgadmin` option installs `pgadmin4-web`, configures Apache on its
+private port `8008`, adds the Nginx `/pgadmin4/` proxy, and writes generated
+pgAdmin credentials to `.env`. `--no-web --with-pgadmin` skips pgAdmin because
+there is no web interface to proxy it through.
 
 The script asks whether to install a blockchain node. Answer `N` if this
-machine should only host the explorer. The explorer itself reads the public RPC
-values in `.env` directly from the browser and does not require the API service
-for normal browsing.
+machine should only host the explorer. The API is required: browser RPC calls,
+wallet sessions, node settings, and admin features use it. Configure a reachable
+Mainnet RPC in Admin → Nodes or set `GYDS_REMOTE_RPC_URL` and
+`GYDS_REMOTE_RPC_URL_2` in the API server's `.env`. Leave those values blank
+rather than relying on an unverified public endpoint.
+
+## 2a. What `update.sh` does
+
+`update.sh` pulls the selected Git branch with a fast-forward-only update,
+installs workspace dependencies unless `--skip-deps` is supplied, applies the
+additive automatic-update settings table, builds the frontend and API unless
+`--skip-build` is supplied, restarts existing PM2 services and reloads Nginx
+unless `--no-restart` is supplied, then runs the health check. It refuses to
+stash or overwrite a dirty Git checkout.
+
+Run a manual update from the application directory:
+
+```bash
+cd /var/www/gyds-explorer
+sudo ./update.sh
+```
+
+The deployment and update scripts install a monthly systemd timer. It is
+**disabled by default** and does nothing until an admin enables it in
+**Admin → Auto Updates**. When enabled, the timer applies available Ubuntu
+package upgrades, pulls the latest Git code, rebuilds the web/API apps, restarts
+services, and checks health on the 15th of each month at 03:00
+America/Guyana time. Package upgrades do not remove packages or automatically
+reboot the server; if `/var/run/reboot-required` appears, plan a maintenance
+reboot. A missed run is made up after the server starts again. Inspect the timer
+and update log with:
+
+```bash
+sudo systemctl list-timers gyds-explorer-auto-update.timer
+sudo journalctl -u gyds-explorer-auto-update.service --no-pager
+sudo tail -n 100 /var/log/gyds-explorer-update.log
+```
+
+The API service root (`/` or `/api`) returns a JSON status response. The
+explorer website root (`/`) should be served by Nginx from the built `dist`
+directory; if a browser shows an API response instead, check that the domain
+points at Nginx rather than the API port.
+
+If pgAdmin was already installed on a server, `update.sh` leaves it installed
+but does not configure, upgrade, or remove it. A normal `deploy.sh` rerun
+without `--with-pgadmin` will not install pgAdmin and will remove the
+pgAdmin proxy from the newly generated Nginx config; it will not uninstall an
+existing pgAdmin package.
 
 ## 3. Verify the UI and firewall
 
@@ -104,6 +163,19 @@ sudo ufw allow 8080/tcp
 
 Do not open 3001, 3002, 5432, 6060, or 8008 to the internet. Only open 8545
 and 8546 when this machine is intentionally a public RPC node.
+
+### Re-running the deployment
+
+Running `deploy.sh` against an existing deployment asks whether to reset the
+generated state. Type `YES` only when a clean installation is intended. A
+confirmed reset stops the managed PM2 services and GYDS node, drops and
+recreates the explorer database, removes GYDS chain data, genesis, keystores,
+node configuration, logs, backups, and the node systemd unit, then continues
+through node setup again. The application source directory is retained.
+
+Answer anything other than `YES` to preserve the database and node data. A
+reset is destructive and cannot recover indexed data or node keys without an
+external backup.
 
 ### Blank page or connection refused
 
@@ -164,6 +236,137 @@ Keep `/etc/gyds/account-password.txt`, the node key, and `genesis.json`
 private. Give other node operators the exact matching genesis file and the
 MAIN node's enode URL, not the account password or private key.
 
+### FULL node
+
+A FULL node keeps a complete chain replica and syncs from MAIN. It is useful
+for operators who need local history or want to provide a trusted upstream to
+lite nodes:
+
+```bash
+sudo install -o root -g root -m 600 genesis.json /etc/gyds/genesis.json
+sudo NODE_TYPE=full \
+  MAIN_NODE_IP=MAIN_PUBLIC_IP \
+  MAIN_NODE_ENODE='enode://PUBLIC_KEY@MAIN_PUBLIC_IP:30303' \
+  ./node-setup.sh
+sudo gyds-status
+sudo gyds-console
+eth.syncing
+eth.blockNumber
+```
+
+Open `30303/tcp` and `30303/udp` between this node and the network. A FULL
+node's HTTP and WebSocket RPC are bound to `0.0.0.0` by the current setup, so
+do not open 8545/8546 unless you intentionally want this node to be public.
+For a public endpoint, use the RPC role instead.
+
+### LITE node
+
+A LITE node stores reduced state and exposes an RPC endpoint for wallets and
+websites. It should peer with one or more FULL nodes:
+
+```bash
+sudo install -o root -g root -m 600 genesis.json /etc/gyds/genesis.json
+sudo NODE_TYPE=lite \
+  FULL_NODE_IPS='FULL_PUBLIC_IP' \
+  MAIN_NODE_ENODE='enode://FULL_NODE_PUBLIC_KEY@FULL_PUBLIC_IP:30303' \
+  ./node-setup.sh
+sudo gyds-status
+sudo gyds-console
+eth.syncing
+```
+
+Add additional FULL node enodes to
+`/var/lib/gyds/geth/static-nodes.json`, then run `sudo gyds-restart`.
+The LITE node exposes `http://SERVER_IP:8545` and
+`ws://SERVER_IP:8546`. Configure the API server's `GYDS_REMOTE_RPC_URL` or add
+the node through Admin → Nodes. Keep browser settings on the same-origin
+`/api/rpc` proxy; do not put upstream node URLs in `VITE_RPC_URL`. For public
+use, expose only a protected HTTPS RPC endpoint.
+
+### RPC node
+
+An RPC node is a FULL-sync/archive node intended to serve wallets, explorers,
+and other clients:
+
+```bash
+sudo install -o root -g root -m 600 genesis.json /etc/gyds/genesis.json
+sudo NODE_TYPE=rpc \
+  MAIN_NODE_IP=MAIN_PUBLIC_IP \
+  MAIN_NODE_ENODE='enode://PUBLIC_KEY@MAIN_PUBLIC_IP:30303' \
+  ./node-setup.sh
+sudo gyds-status
+sudo gyds-console
+eth.syncing
+```
+
+For a deliberately public RPC node, open `30303/tcp`, `30303/udp`,
+`8545/tcp`, and `8546/tcp` in both UFW and the cloud firewall. Test it from
+another machine:
+
+```bash
+curl -sS -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
+  http://SERVER_IP:8545
+```
+
+Use `https://` and `wss://` behind a domain/reverse proxy when wallets will
+connect from a browser. Browsers and wallet extensions commonly reject
+insecure RPC URLs on public hostnames.
+
+### BOOST node
+
+A BOOST node is a second, dedicated full-sync/archive RPC node used as the
+explorer's failover endpoint. It runs the same Geth profile as an RPC node but
+is recorded separately in the Admin Dashboard so it can be managed and tested
+independently:
+
+```bash
+sudo install -o root -g root -m 600 genesis.json /etc/gyds/genesis.json
+sudo NODE_TYPE=boost \
+  MAIN_NODE_IP=MAIN_PUBLIC_IP \
+  MAIN_NODE_ENODE='enode://PUBLIC_KEY@MAIN_PUBLIC_IP:30303' \
+  ./node-setup.sh
+sudo gyds-status
+```
+
+After it is reachable through HTTPS, configure it in Admin → Nodes as the
+**Boost node RPC URL**, or set `GYDS_REMOTE_RPC_URL_2` in the API server's
+`.env`. The browser continues to call the API proxy:
+
+```dotenv
+VITE_RPC_URL=/api/rpc
+VITE_RPC_URL_2=/api/rpc
+```
+
+### Hosting the explorer UI and nodes separately
+
+The web UI sends requests to the API server; the API server connects to the
+configured node RPC endpoints. These can be on different machines:
+
+1. Build the web UI with `VITE_API_BASE_URL` set to the API server origin, for
+   example `https://api.example.com` or `https://api.example.com/api`. The
+   default `/api` is for UI and API served on the same origin. The legacy
+   `VITE_FEATURE_GATE_URL` setting is still accepted.
+2. On the API server, optionally set
+   `CORS_ALLOWED_ORIGINS=https://explorer.example.com` to allow that UI origin.
+   Use HTTPS for public deployments.
+3. In Admin → Nodes, choose whether each node is on the API server or on a
+   remote server. A local URL such as `http://127.0.0.1:8545` is resolved from
+   the API server, not the user's browser. For a remote node, enter an
+   HTTP(S) RPC URL that the API server can reach. The block indexer reads these
+   saved node URLs from PostgreSQL and accepts only chain ID 198282.
+
+Do not expose a node's raw RPC or admin interface publicly without a protected
+HTTPS proxy, access controls, and rate limiting.
+
+The same setup can be started through the deployment script:
+
+```bash
+sudo ./deploy.sh --node-only --node-type=boost
+# or
+sudo ./deploy.sh --boost-node
+```
+
 ### Validator authority node
 
 Copy the exact MAIN genesis file to the validator server, then run:
@@ -205,7 +408,43 @@ The validator must be synchronized and authorized before it can seal blocks.
 Open only `30303/tcp` and `30303/udp` to the validator; its HTTP RPC remains
 bound to localhost by design.
 
-## 6. Node port rules
+## 6. Wallet login and admin setup
+
+The public **Connect Wallet** flow accepts any wallet after it signs a
+one-time message. The **Admin Login** dialog additionally requires that the
+wallet address exists as an active row in `admin_wallets`.
+
+First, open the explorer directly in a browser tab, not inside an embedded
+preview. Wallet extensions refuse `eth_requestAccounts` and signature
+requests from many embedded iframes. Use the same origin as the API, for
+example `http://SERVER_IP/` or the published HTTPS domain.
+
+Then seed the public address that will sign in:
+
+On a fresh deployment, `deploy.sh` prompts for this public wallet and seeds it
+as Founder. It does not seed a shared test wallet. On an existing install, use:
+
+```bash
+cd /var/www/gyds-explorer
+ADMIN_WALLET=0xYOUR_PUBLIC_WALLET_ADDRESS \
+ADMIN_WALLET_LABEL=Founder \
+npm run seed:admin --workspace=@workspace/api-server
+```
+
+Confirm the API and database are running before trying again:
+
+```bash
+curl -f http://127.0.0.1:3001/api/health
+pm2 logs gyds-api --lines 100
+```
+
+Never put a private key in the server environment. Only the public wallet
+address is seeded; the wallet extension signs the nonce locally. If sign-in
+returns `Wallet not authorized`, seed the exact address currently selected in
+the wallet. If it returns `No nonce found` or the API is unreachable, check
+the API health command, `DATABASE_URL`, and the API/JWT/session secret.
+
+## 7. Node port rules
 
 For a MAIN, FULL, or VALIDATOR node, allow peer traffic:
 
@@ -224,7 +463,7 @@ sudo ufw allow 8546/tcp
 The health check distinguishes validator nodes from public RPC nodes and does
 not report localhost-only validator RPC as a failure.
 
-## 7. Updates and rollback-safe checks
+## 8. Updates and rollback-safe checks
 
 Update the server with:
 

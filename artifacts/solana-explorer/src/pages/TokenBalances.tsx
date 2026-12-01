@@ -4,9 +4,45 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Coins, Search, Loader2, RefreshCw, ExternalLink, AlertCircle, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useNetwork } from "@/contexts/NetworkContext";
 import { fetchTokenBalances, type TokenBalance } from "@/lib/useTokenDeploy";
-import { JsonRpcProvider, formatEther } from "ethers";
+import { fetchCoinSettings, proxyRpcUrl, type CoinSetting } from "@/lib/networkApi";
+import { GYD_TOKEN } from "@/lib/wallet";
+import { JsonRpcProvider } from "ethers";
+import { useNetwork } from "@/contexts/NetworkContext";
+import { getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
+import { localTokenStorageKey } from "@/lib/networkConfig";
+
+function defaultCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSetting[] {
+  const native = getNativeCoinForNetwork(networkType);
+  const token = getTokenCoinForNetwork(networkType);
+  return [
+    {
+      symbol: native.symbol,
+      name: native.name,
+      decimals: native.decimals,
+      contractAddress: null,
+      logoUrl: native.symbol === "TGYDS" ? "/assets/gyds-logo.svg" : "/assets/gyds-logo.svg",
+      description: native.description,
+    },
+    ...(token ? [{
+      symbol: token.symbol,
+      name: token.name,
+      decimals: token.decimals,
+      contractAddress: null,
+      logoUrl: token.symbol === "TGYD" ? "/assets/gyd-logo.svg" : "/assets/gyd-logo.svg",
+      description: token.description,
+    }] : []),
+  ];
+}
+
+function readRegisteredTokens(): { address: string; name: string }[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(localTokenStorageKey()) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
 
 function fmt(raw: bigint, decimals: number, maxDecimals = 6): string {
   if (raw === 0n) return "0";
@@ -25,17 +61,18 @@ function shortAddr(addr: string) {
 export default function TokenBalances() {
   const { address: paramAddress } = useParams<{ address?: string }>();
   const navigate = useNavigate();
-  const { primaryRpc } = useNetwork();
-  const rpcUrl = primaryRpc || import.meta.env.VITE_RPC_URL || "https://rpc.netlifegy.com";
+  const { network, networkType } = useNetwork();
+  const rpcUrl = networkType === "custom"
+    ? network.rpcEndpoints[0] || proxyRpcUrl()
+    : proxyRpcUrl(undefined, networkType);
 
   const [inputAddress, setInputAddress] = useState(paramAddress ?? "");
   const [activeAddress, setActiveAddress] = useState(paramAddress ?? "");
 
   // Registered tokens from localStorage
-  const [registeredTokens, setRegisteredTokens] = useState<{ address: string; name: string }[]>(() => {
-    try { return JSON.parse(localStorage.getItem("gyds_deployed_tokens") || "[]"); }
-    catch { return []; }
-  });
+  const [registeredTokens, setRegisteredTokens] = useState<{ address: string; name: string }[]>(readRegisteredTokens);
+  const [coins, setCoins] = useState<CoinSetting[]>(() => defaultCoins(networkType));
+  const nativeCoin = getNativeCoinForNetwork(networkType);
 
   const [nativeBalance, setNativeBalance]       = useState<bigint | null>(null);
   const [tokenBalances, setTokenBalances]       = useState<TokenBalance[]>([]);
@@ -44,6 +81,24 @@ export default function TokenBalances() {
   const [lastFetched, setLastFetched]           = useState<Date | null>(null);
 
   const isValidAddress = (addr: string) => /^0x[0-9a-fA-F]{40}$/.test(addr);
+  const configuredAddresses = [
+    ...(networkType === "mainnet" && GYD_TOKEN.address ? [GYD_TOKEN.address] : []),
+    ...coins.map((coin) => coin.contractAddress).filter((address): address is string => Boolean(address)),
+    ...registeredTokens.map((token) => token.address),
+  ].filter((address, index, all) => all.findIndex((candidate) => candidate.toLowerCase() === address.toLowerCase()) === index);
+
+  useEffect(() => {
+    setRegisteredTokens(readRegisteredTokens());
+    setCoins(defaultCoins(networkType));
+    setNativeBalance(null);
+    setTokenBalances([]);
+    setLastFetched(null);
+    setError(null);
+    if (networkType !== "mainnet") return;
+    fetchCoinSettings().then((settings) => {
+      if (settings.length) setCoins(settings);
+    }).catch(() => undefined);
+  }, [networkType, network.chainId]);
 
   const lookup = async (addr: string) => {
     if (!isValidAddress(addr)) {
@@ -60,8 +115,8 @@ export default function TokenBalances() {
 
       const [native, tokens] = await Promise.all([
         provider.getBalance(addr),
-        registeredTokens.length > 0
-          ? fetchTokenBalances(addr, registeredTokens.map((t) => t.address), rpcUrl)
+        configuredAddresses.length > 0
+          ? fetchTokenBalances(addr, configuredAddresses, rpcUrl)
           : Promise.resolve([]),
       ]);
 
@@ -69,8 +124,8 @@ export default function TokenBalances() {
       setTokenBalances(tokens);
       setLastFetched(new Date());
       navigate(`/tokens/${addr}`, { replace: true });
-    } catch (e: any) {
-      setError(e.message?.slice(0, 120) ?? "Failed to fetch balances.");
+    } catch {
+      setError("Could not load balances. The GYDS network service may be temporarily unavailable.");
     } finally {
       setLoading(false);
     }
@@ -107,7 +162,7 @@ export default function TokenBalances() {
             <div>
               <h1 className="text-2xl font-bold">Token Balances</h1>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Look up GYDS and ERC-20 token balances for any wallet address
+                 Look up {nativeCoin.symbol} and ERC-20 token balances for this network
               </p>
             </div>
           </div>
@@ -128,14 +183,14 @@ export default function TokenBalances() {
         </form>
 
         {/* No registered tokens warning */}
-        {registeredTokens.length === 0 && (
+         {configuredAddresses.length === 0 && (
           <div className="flex items-start gap-3 p-4 rounded-lg border border-yellow-500/30 bg-yellow-500/5 text-sm">
             <AlertCircle className="w-4 h-4 text-yellow-400 shrink-0 mt-0.5" />
             <div>
               <p className="font-medium text-yellow-300">No ERC-20 tokens registered yet</p>
               <p className="text-muted-foreground text-xs mt-1">
                 Go to <Link to="/admin" className="text-primary hover:underline">Admin → Tokens</Link> to deploy or register token contract addresses.
-                Native GYDS balance will still be shown.
+                 Native {nativeCoin.symbol} balance will still be shown.
               </p>
             </div>
           </div>
@@ -169,17 +224,33 @@ export default function TokenBalances() {
               </button>
             </div>
 
-            {/* Native GYDS balance */}
+            {/* Native network balance */}
             <div className="rounded-xl border border-primary/30 bg-primary/5 p-5 flex items-center gap-4">
               <div className="w-10 h-10 rounded-full bg-primary/15 flex items-center justify-center text-primary font-bold text-sm shrink-0">G</div>
               <div className="flex-1">
-                <p className="text-sm font-medium">GYDS (Native Coin)</p>
-                <p className="text-xs text-muted-foreground font-mono">Native chain currency · Chain ID 198282</p>
+                  <p className="text-sm font-medium">{coins.find((coin) => coin.symbol.toUpperCase() === nativeCoin.symbol)?.name || nativeCoin.name} (Native Coin)</p>
+                <p className="text-xs text-muted-foreground font-mono">
+                  Native chain currency · Chain ID {network.chainId ?? "Custom"}
+                </p>
               </div>
               <div className="text-right">
-                <p className="text-lg font-bold font-mono">{fmt(nativeBalance, 18)} <span className="text-sm text-muted-foreground">GYDS</span></p>
-                <p className="text-xs text-muted-foreground">{nativeBalance.toString()} wei</p>
+                 <p className="text-lg font-bold font-mono">{fmt(nativeBalance, nativeCoin.decimals)} <span className="text-sm text-muted-foreground">{nativeCoin.symbol}</span></p>
+                 <p className="text-xs text-muted-foreground">{nativeBalance.toString()} base units</p>
               </div>
+            </div>
+
+            <div className="rounded-xl border border-primary/20 bg-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-border bg-secondary/30 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2"><Wallet className="w-4 h-4 text-primary" /><span className="text-sm font-semibold">Combined balances</span></div>
+                <span className="text-xs text-muted-foreground">{tokenBalances.length + 1} asset{tokenBalances.length === 0 ? "" : "s"}</span>
+              </div>
+              <div className="divide-y divide-border">
+                 <div className="flex items-center justify-between px-5 py-3 text-sm"><span>{nativeCoin.symbol}</span><span className="font-mono font-semibold">{fmt(nativeBalance, nativeCoin.decimals)} {nativeCoin.symbol}</span></div>
+                {tokenBalances.map((token) => (
+                  <div key={`combined-${token.contractAddress}`} className="flex items-center justify-between px-5 py-3 text-sm"><span>{token.name} <span className="text-xs text-muted-foreground">({token.symbol})</span></span><span className="font-mono font-semibold">{fmt(token.balance, token.decimals)} {token.symbol}</span></div>
+                ))}
+              </div>
+              <p className="px-5 py-3 text-[11px] text-muted-foreground">Each asset remains in its own token unit; unlike tokens are not added into a misleading single number.</p>
             </div>
 
             {/* ERC-20 tokens */}
@@ -222,7 +293,7 @@ export default function TokenBalances() {
                   ))}
                 </div>
               </div>
-            ) : registeredTokens.length > 0 ? (
+             ) : configuredAddresses.length > 0 ? (
               <div className="text-center py-6 text-muted-foreground text-sm">
                 No ERC-20 token balances found for this address.
               </div>
@@ -248,7 +319,7 @@ export default function TokenBalances() {
         {loading && (
           <div className="text-center py-16">
             <Loader2 className="w-8 h-8 mx-auto animate-spin text-primary mb-3" />
-            <p className="text-sm text-muted-foreground">Fetching balances from the GYDS network…</p>
+            <p className="text-sm text-muted-foreground">Fetching balances from {network.name}…</p>
           </div>
         )}
       </motion.div>

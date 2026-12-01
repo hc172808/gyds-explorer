@@ -1,2 +1,21 @@
+- [Replit local RPC gateway](local-rpc-gateway.md) — validate GYDS chain identity before upstream use and label deterministic mock fallback responses.
+- [Private local Testnet](private-local-testnet.md) — chain ID 198281 is isolated from public GYDS Testnet; never treat its balances or contracts as public.
 - [npm workspace migration](npm-workspace-migration.md) — npm cannot resolve pnpm catalog or workspace protocols; use concrete versions and local file links.
 - [npm lockfile registry refresh](npm-lockfile-registry-refresh.md) — npm preserves stale resolved URLs; full lockfile regeneration is required to remove internal registries.
+- [Replit package firewall behavior](replit-package-firewall.md) — treat firewall 404s as security blocks, not stale URLs; avoid public-registry overrides and defer optional tooling.
+- [Replit managed artifact workflows](replit-managed-workflows.md) — registered artifact services expose managed names and ports; align proxies to them instead of replacing workflows.
+- [Opt-in update scheduling](auto-update-control.md) — keep Git updates in a systemd timer gated by an admin database flag, not privileged API shell commands.
+- [Go dependency firewall](go-dependency-firewall.md) — Replit may block x/crypto module downloads for CVEs; verify the firewall before changing archived Go code.
+- [GYDS RPC exposure](gyds-rpc-exposure.md) — RPC mode defaults public; this ISP blocks inbound forwarding, so use Cloudflare Tunnel with Geth bound to localhost.
+- [GYDS enode output](gyds-enode-output.md) — normalize quoted Geth IPC output and verify the advertised address is reachable by peers.
+- [Explorer network scope](explorer-network-scope.md) — keep general explorer use Mainnet-focused and keep the separately approved DEX explicitly Testnet-only.
+- [GYDS deployment reset](gyds-deployment-reset.md) — destructive reruns require explicit YES and reset node state plus the explorer database before recreation.
+- [Wallet auth schema](wallet-auth-schema.md) — wallet nonce/session routes require the Drizzle schema to be pushed before the API can authenticate.
+- [Wallet connect routing](wallet-connect-routing.md) — connect actions that redirect must complete signed login and use role-specific destinations.
+- [Admin wallet provider selection](admin-wallet-provider-selection.md) — wallet actions must use the injected EVM provider exposing the authenticated admin account.
+- [Geth flag checks under pipefail](gyds-geth-flag-checks.md) — capture help output before checking options; `grep -q` can cause false negatives in strict pipelines.
+- [GYD mint compatibility](gyd-mint-compatibility.md) — preserve whole-token mint semantics for existing contracts; use a separate raw-unit method for fractional GYD.
+- [GYDS mainnet supply](gyds-token-supply.md) — mainnet genesis targets 3B native GYDS; an existing chain's supply cannot be changed by rebuilding.
+- [Testnet DEX scope](dex-testnet-scope.md) — keep swaps testnet-only and never treat a testnet “USDT” ticker as verified Tether.
+- [Bun override limits](bun-overrides.md) — Bun can ignore nested or version-scoped overrides; verify resolved packages in both lockfiles.
+- [GYDS signer password access](gyds-node-password-permissions.md) — Geth needs service-group traversal of the config directory and read access to its signer password file.
