@@ -20,3 +20,4 @@
 - [Bun override limits](bun-overrides.md) — Bun can ignore nested or version-scoped overrides; verify resolved packages in both lockfiles.
 - [GYDS signer password access](gyds-node-password-permissions.md) — Geth needs service-group traversal of the config directory and read access to its signer password file.
 - [GitHub pull access](github-pull-access.md) — Reconnect the workspace GitHub integration when the secure Git proxy reports a disconnected session.
+- [Future GYDS PoS design](future-gyds-pos-design.md) — plan miner endpoints, majority-attack resilience, block pacing, and VPN-linked global validators before any PoS launch.

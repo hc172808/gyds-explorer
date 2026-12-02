@@ -1,6 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, chmodSync } = require("node:fs");
+const {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -10,6 +18,7 @@ const setupScript = path.resolve(__dirname, "../../node-setup.sh");
 const deployScript = path.resolve(__dirname, "../../deploy.sh");
 const nodeVerify = path.resolve(__dirname, "../../node-verify.sh");
 const enodeScript = path.resolve(__dirname, "../gyds-enode");
+const adminKeyExport = require("../export-gyds-admin-key.cjs");
 const pinnedGethVersion = "1.13.15-c5ba367e";
 
 function runShell(command, args = []) {
@@ -85,6 +94,146 @@ test("network selection maps to the documented chain IDs and node ports", () => 
 
   const invalid = runShell('source "$1"; gyds_network_chain_id staging');
   assert.notEqual(invalid.status, 0);
+});
+
+test("VPN addresses and peer subnets are validated as IPv4", () => {
+  const valid = runShell(
+    'source "$1"; gyds_is_valid_ipv4 "$2" && gyds_is_valid_ipv4_cidr "$3"',
+    ["10.20.0.10", "10.20.0.0/24"],
+  );
+  assert.equal(valid.status, 0);
+
+  for (const [address, subnet] of [
+    ["10.300.0.10", "10.20.0.0/24"],
+    ["10.20.0.10", "10.20.0.0/33"],
+    ["10.20.0.10", "10.20.0.0"],
+  ]) {
+    const invalid = runShell(
+      'source "$1"; gyds_is_valid_ipv4 "$2" && gyds_is_valid_ipv4_cidr "$3"',
+      [address, subnet],
+    );
+    assert.notEqual(invalid.status, 0, `${address} ${subnet} should be rejected`);
+  }
+});
+
+test("node setup supports VPN P2P advertisement and private RPC binding", () => {
+  const source = readFileSync(setupScript, "utf8");
+  assert.match(source, /P2P_FIREWALL_SCOPE must be public, vpn, or manual/);
+  assert.match(source, /P2P_ADVERTISE_IP/);
+  assert.match(source, /--nat extip:\$\{P2P_ADVERTISE_IP\}/);
+  assert.match(source, /ufw allow in on "\$P2P_VPN_INTERFACE" from "\$P2P_VPN_CIDR"/);
+  assert.match(source, /RPC_VPN_BIND_IP/);
+  assert.match(source, /MAIN and validator RPC remains loopback-only/);
+  assert.match(source, /MAIN_NODE_IP="\$\{MAIN_NODE_IP:-\}"/);
+  assert.match(source, /FULL_NODE_IPS="\$\{FULL_NODE_IPS:-\}"/);
+});
+
+test("admin-wallet exporter selects only the configured admin keystore", (context) => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "gyds-admin-export-"));
+  context.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const keystoreDir = path.join(tempDir, "keystore");
+  mkdirSync(keystoreDir);
+  const adminAddress = `0x${"ab".repeat(20)}`;
+  const mainAddress = `0x${"cd".repeat(20)}`;
+  writeFileSync(path.join(keystoreDir, "UTC--admin"), JSON.stringify({
+    version: 3,
+    address: adminAddress.slice(2),
+  }));
+  writeFileSync(path.join(keystoreDir, "UTC--main"), JSON.stringify({
+    version: 3,
+    address: mainAddress.slice(2),
+  }));
+
+  assert.equal(
+    adminKeyExport.findAdminKeystore(keystoreDir, adminAddress, mainAddress),
+    path.join(keystoreDir, "UTC--admin"),
+  );
+  assert.throws(
+    () => adminKeyExport.findAdminKeystore(keystoreDir, mainAddress, mainAddress),
+    /Refusing to export the block-signing account/,
+  );
+  assert.deepEqual(
+    adminKeyExport.parseNodeEnv(`ADMIN_WALLET=${adminAddress}\nMAIN_ACCOUNT=${mainAddress}\n`),
+    { ADMIN_WALLET: adminAddress, MAIN_ACCOUNT: mainAddress },
+  );
+});
+
+test("admin-wallet exporter reads only a private password file", (context) => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "gyds-admin-password-"));
+  context.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const passwordFile = path.join(tempDir, "admin-password.txt");
+  writeFileSync(passwordFile, "test-only-password\n");
+  chmodSync(passwordFile, 0o600);
+  assert.equal(adminKeyExport.readAdminPassword(passwordFile), "test-only-password");
+
+  chmodSync(passwordFile, 0o644);
+  assert.throws(
+    () => adminKeyExport.readAdminPassword(passwordFile),
+    /must be mode 0600 or stricter/,
+  );
+});
+
+test("admin-wallet decryption checks the address and never accepts the MAIN signer", async () => {
+  const adminAddress = `0x${"ab".repeat(20)}`;
+  const mainAddress = `0x${"cd".repeat(20)}`;
+  const privateKey = `0x${"11".repeat(32)}`;
+  const encrypted = JSON.stringify({ version: 3, address: adminAddress.slice(2) });
+  let seenPassword;
+  const walletApi = {
+    fromEncryptedJson: async (_json, password) => {
+      seenPassword = password;
+      return { address: adminAddress, privateKey };
+    },
+  };
+
+  assert.equal(
+    await adminKeyExport.decryptAdminKeystore(
+      encrypted,
+      "test-only-password",
+      adminAddress,
+      mainAddress,
+      walletApi,
+    ),
+    privateKey,
+  );
+  assert.equal(seenPassword, "test-only-password");
+  await assert.rejects(
+    adminKeyExport.decryptAdminKeystore(
+      encrypted,
+      "test-only-password",
+      mainAddress,
+      mainAddress,
+      walletApi,
+    ),
+    /Refusing to export the block-signing account/,
+  );
+});
+
+test("admin-wallet exporter writes a new mode-0600 file outside the project", (context) => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "gyds-admin-key-file-"));
+  context.after(() => rmSync(tempDir, { recursive: true, force: true }));
+  const output = path.join(tempDir, "admin-key.txt");
+  const privateKey = `0x${"11".repeat(32)}`;
+
+  assert.equal(
+    adminKeyExport.writePrivateKeyFile(output, privateKey),
+    output,
+  );
+  assert.equal(readFileSync(output, "utf8").trim(), privateKey);
+  assert.equal(statSync(output).mode & 0o777, 0o600);
+  writeFileSync(output, "preserve existing file\n");
+  assert.throws(
+    () => adminKeyExport.writePrivateKeyFile(output, privateKey),
+    /refusing to overwrite/i,
+  );
+  assert.equal(readFileSync(output, "utf8"), "preserve existing file\n");
+  assert.throws(
+    () => adminKeyExport.writePrivateKeyFile(
+      path.join(path.resolve(__dirname, "../.."), ".admin-key-test"),
+      privateKey,
+    ),
+    /inside the project directory/,
+  );
 });
 
 test("pinned Geth validation requires the expected release, commit, and exact --mine flag", (context) => {

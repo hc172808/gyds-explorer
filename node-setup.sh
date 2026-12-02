@@ -95,10 +95,10 @@ P2P_VPN_CIDR="${P2P_VPN_CIDR:-}"
 RPC_VPN_BIND_IP="${RPC_VPN_BIND_IP:-}"
 
 # These will be populated based on node type selection
-MAIN_NODE_IP=""
-MAIN_NODE_ENODE=""
-FULL_NODE_IPS=""
-VALIDATOR_ADDRESS=""
+MAIN_NODE_IP="${MAIN_NODE_IP:-}"
+MAIN_NODE_ENODE="${MAIN_NODE_ENODE:-}"
+FULL_NODE_IPS="${FULL_NODE_IPS:-}"
+VALIDATOR_ADDRESS="${VALIDATOR_ADDRESS:-}"
 VALIDATOR_PASSWORD=""
 MAIN_ACCOUNT=""
 
@@ -461,7 +461,7 @@ apt-get install -y curl wget git build-essential software-properties-common \
 log "System dependencies installed."
 
 # ---------- P2P and optional VPN RPC addressing ----------
-SERVER_IP=$(curl -sf --max-time 5 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
+SERVER_IP=$(curl -4 -sf --max-time 5 ifconfig.me 2>/dev/null || hostname -I | awk '{print $1}')
 [ -n "$SERVER_IP" ] || err "Could not determine a default server IP. Set P2P_ADVERTISE_IP in node.env."
 
 if [ -z "$P2P_FIREWALL_SCOPE" ]; then
@@ -515,6 +515,8 @@ if [ "$P2P_FIREWALL_SCOPE" = "vpn" ]; then
 fi
 
 if [ -n "$RPC_VPN_BIND_IP" ]; then
+  [ "$NODE_TYPE" != "main" ] && [ "$NODE_TYPE" != "validator" ] ||
+    err "MAIN and validator RPC remains loopback-only; RPC_VPN_BIND_IP is supported only on full, lite, rpc, or boost nodes."
   [ "$PUBLIC_RPC" = "no" ] ||
     err "RPC_VPN_BIND_IP requires PUBLIC_RPC=no; choose VPN-only or public RPC, not both."
   case " ${VPN_INTERFACE_IPS} " in
@@ -541,6 +543,9 @@ if [ "$P2P_FIREWALL_SCOPE" = "vpn" ]; then
     info "RPC/WS will bind to VPN address ${RPC_VPN_BIND_IP}; access is scoped to the VPN subnet."
   else
     info "RPC/WS will remain local-only. Set RPC_VPN_BIND_IP to allow a separate VPN-connected API server."
+  fi
+  if [ "$PUBLIC_RPC" = "yes" ] && [ "$NODE_TYPE" != "main" ] && [ "$NODE_TYPE" != "validator" ]; then
+    warn "PUBLIC_RPC=yes still exposes RPC/WS broadly. Use PUBLIC_RPC=no with RPC_VPN_BIND_IP for VPN-only RPC."
   fi
 elif [ "$P2P_FIREWALL_SCOPE" = "manual" ]; then
   warn "P2P firewall rules will not be opened automatically; configure the host and provider firewalls yourself."
