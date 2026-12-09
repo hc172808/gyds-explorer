@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createWalletNetworkConfig,
+  addGydsNetwork,
+  getRpcChainId,
   getRpcUrls,
   switchToGydsNetwork,
   type EthereumProvider,
@@ -11,6 +13,42 @@ afterEach(() => {
 });
 
 describe("private Testnet wallet setup", () => {
+  it("switches an existing mainnet instead of trying to add it again", async () => {
+    const provider: EthereumProvider = { request: vi.fn(async ({ method }) => method === "eth_chainId" ? "0x1" : null) };
+    const fetcher = vi.fn();
+    await addGydsNetwork(["https://app.netlifegy.com/api/rpc"], createWalletNetworkConfig("mainnet", 198282n), provider, fetcher);
+    expect(provider.request).toHaveBeenCalledWith({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x3068a" }] });
+    expect(vi.mocked(provider.request).mock.calls.some(([r]) => r.method === "wallet_addEthereumChain")).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("does not add a duplicate network when switching fails with a node error", async () => {
+    const provider: EthereumProvider = { request: vi.fn(async ({ method }) => {
+      if (method === "eth_chainId") return "0x1";
+      throw Object.assign(new Error("Node error"), { code: -32603 });
+    }) };
+    await expect(switchToGydsNetwork(provider, ["https://app.netlifegy.com/api/rpc"])) .rejects.toThrow("Node error");
+    expect(vi.mocked(provider.request).mock.calls.some(([r]) => r.method === "wallet_addEthereumChain")).toBe(false);
+  });
+
+  it("uses a healthy fallback when the primary node is offline", async () => {
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(new Response(JSON.stringify({ result: "0x3068a" })));
+    expect(await getRpcChainId(["https://offline.example", "https://app.netlifegy.com/api/rpc"], 198282n, fetcher)).toBe(198282n);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("imports only healthy endpoints for the expected mainnet", async () => {
+    const provider: EthereumProvider = { request: vi.fn(async ({ method }) => {
+      if (method === "eth_chainId") return "0x1";
+      if (method === "wallet_switchEthereumChain") throw Object.assign(new Error("Unknown chain"), { code: 4902 });
+      return null;
+    }) };
+    const fetcher = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(new Response(JSON.stringify({ result: "0x3068a" })));
+    await addGydsNetwork(["https://offline.example", "https://app.netlifegy.com/api/rpc"], createWalletNetworkConfig("mainnet", 198282n), provider, fetcher);
+    const add = vi.mocked(provider.request).mock.calls.find(([r]) => r.method === "wallet_addEthereumChain");
+    expect(add?.[0].params?.[0]).toMatchObject({ rpcUrls: ["https://app.netlifegy.com/api/rpc"], nativeCurrency: { decimals: 18 } });
+  });
+
   it("builds the private Testnet network with TGYDS as its native coin", () => {
     const network = createWalletNetworkConfig("testnet", 198281n);
 

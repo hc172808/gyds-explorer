@@ -168,7 +168,9 @@ export async function getRpcChainId(
   }
 
   let detectedChainId: bigint | null = null;
+  let lastError: unknown;
   for (const rpcUrl of [...new Set(rpcUrls)]) {
+    try {
     let response: Response;
     try {
       response = await fetcher(rpcUrl, {
@@ -210,9 +212,12 @@ export async function getRpcChainId(
       throw new Error("The selected RPC endpoints report different chain IDs.");
     }
     detectedChainId = chainId;
+    } catch (error) {
+      lastError = error;
+    }
   }
 
-  if (detectedChainId === null) throw new Error("No usable RPC endpoint was provided.");
+  if (detectedChainId === null) throw lastError instanceof Error ? lastError : new Error("No usable RPC endpoint was provided.");
   return detectedChainId;
 }
 
@@ -224,10 +229,31 @@ export async function addGydsNetwork(
 ) {
   if (!provider) throw new Error("No compatible wallet was detected. Use the manual setup details below.");
   const params = buildWalletNetworkParams(rpcUrls, network);
-  await getRpcChainId(rpcUrls, parseChainId(network.chainId), fetcher);
+  const chainId = parseChainId(network.chainId);
+  const currentChain = await provider.request({ method: "eth_chainId" });
+  if (typeof currentChain === "string" && /^0x[0-9a-f]+$/i.test(currentChain) && BigInt(currentChain) === chainId) return;
+  try {
+    await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: params.chainId }] });
+    return;
+  } catch (error) {
+    const code = (error as { code?: number; data?: { originalError?: { code?: number } } })?.data?.originalError?.code
+      ?? (error as { code?: number })?.code;
+    if (code !== 4902) throw error;
+  }
+  // Include only endpoints that really serve this chain; one dead secondary
+  // endpoint must not stop a wallet importing a working primary node.
+  const usableRpcUrls: string[] = [];
+  let lastError: unknown;
+  for (const url of rpcUrls) {
+    try {
+      await getRpcChainId([url], chainId, fetcher);
+      usableRpcUrls.push(url);
+    } catch (error) { lastError = error; }
+  }
+  if (!usableRpcUrls.length) throw lastError instanceof Error ? lastError : new Error("No usable RPC endpoint was provided.");
   const result = await provider.request({
     method: "wallet_addEthereumChain",
-    params: [params],
+    params: [{ ...params, rpcUrls: usableRpcUrls }],
   });
   if (result === false) throw new Error("The wallet declined adding this network.");
 }
@@ -250,7 +276,7 @@ export async function switchToGydsNetwork(
     });
   } catch (error) {
     const code = (error as { code?: number })?.code;
-    if (code !== 4902 && code !== -32603) throw error;
+    if (code !== 4902) throw error;
     await addGydsNetwork(rpcUrls, walletNetwork, provider);
     await provider.request({
       method: "wallet_switchEthereumChain",
@@ -319,6 +345,9 @@ export function getWalletError(error: unknown): string {
   }
   if (/broadcast\s*channel\s*unavailable/i.test(message)) {
     return "Your wallet cannot communicate with this page. Open the explorer in a normal browser tab (not an embedded preview), unlock the wallet, and try again.";
+  }
+  if (/502|503|configured rpc endpoints are unavailable|missing response for request|could not detect network/i.test(message)) {
+    return "The RPC service could not reach a working node. Check the node RPC URL and chain ID in Admin → Nodes. Localhost must refer to the computer running the API service, not your browser.";
   }
   if (code === 4001) return "The request was rejected in your wallet.";
   if (code === 4002) return "The wallet request timed out. Unlock the wallet and try again.";

@@ -4,3 +4,5 @@
 - Run the root production build directly through Vite and emit workspace-root dist; recursive workspace scripts can break Bun builds.
 - Resolve the Tailwind configuration explicitly in Vite and resolve content globs relative to that configuration; builds launched from the workspace root must retain explorer theme tokens and utilities.
 - The development API proxy defaults to the hosted service; API_SERVER_URL or API_PROXY_TARGET selects a local self-hosted API without proxying back into Vite itself.
+- Disable automatic batching for explorer ethers RPC reads to support deployed single-request RPC services; the API proxy accepts bounded batches for wallet extensions and never forwards to itself.
+- Switch to an existing wallet network before attempting to add it; only an unknown-chain error permits network creation, so generic node failures cannot trigger duplicate imports.

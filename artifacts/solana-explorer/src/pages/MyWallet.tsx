@@ -117,7 +117,7 @@ export default function MyWallet() {
 
   const loadConfiguration = useCallback(async () => {
     const [nodeResult, coinResult] = await Promise.allSettled([fetchNetworkNodes(), fetchCoinSettings()]);
-    const configuredNodes = nodeResult.status === "fulfilled" ? nodeResult.value.filter((node) => node.isActive) : [];
+    const configuredNodes = nodeResult.status === "fulfilled" ? nodeResult.value.filter((node) => node.isActive && node.type !== "boot") : [];
     setNodes(configuredNodes.length ? configuredNodes : [fallbackNode]);
     if (networkType === "mainnet" && coinResult.status === "fulfilled" && coinResult.value.length) {
       setCoins(coinResult.value);
@@ -183,14 +183,14 @@ export default function MyWallet() {
           : networkType === "testnet"
             ? proxyRpcUrl(undefined, "testnet")
             : proxyRpcUrl(node.id, "mainnet");
-        const provider = new JsonRpcProvider(nodeRpc);
+        const provider = new JsonRpcProvider(nodeRpc, undefined, { batchMaxCount: 1 });
         const [native, tokens] = await Promise.all([
           provider.getBalance(address),
           tokenAddresses.length ? fetchTokenBalances(address, tokenAddresses, nodeRpc) : Promise.resolve([]),
         ]);
         return { node, native, tokens };
       } catch (balanceError) {
-        return { node, native: null, tokens: [], error: "This network is temporarily unavailable." };
+        return { node, native: null, tokens: [], error: getWalletError(balanceError) };
       }
     }));
     setBalances(nextBalances);
@@ -276,7 +276,7 @@ export default function MyWallet() {
       if (!selectedRpc) throw new Error("Set a custom RPC URL before adding this asset.");
       const walletRpcUrls = getRpcUrls(selectedRpc);
       const targetChainId = network.chainId === null
-        ? (await new JsonRpcProvider(selectedRpc).getNetwork()).chainId
+        ? (await new JsonRpcProvider(selectedRpc, undefined, { batchMaxCount: 1 }).getNetwork()).chainId
         : BigInt(network.chainId);
       if (networkType !== "custom") {
         await switchToGydsNetwork(provider, walletRpcUrls, networkType);
@@ -288,7 +288,7 @@ export default function MyWallet() {
           });
         } catch (switchError) {
           const code = (switchError as { code?: number })?.code;
-          if (code !== 4902 && code !== -32603) throw switchError;
+          if (code !== 4902) throw switchError;
           const native = getNativeCoinForNetwork(networkType);
           await provider.request({
             method: "wallet_addEthereumChain",
@@ -352,7 +352,7 @@ export default function MyWallet() {
         ? customRpcUrl.trim()
         : proxyRpcUrl(undefined, networkType);
       if (!selectedRpc) throw new Error("Set a custom RPC URL before sending.");
-      const rpcNetwork = await new JsonRpcProvider(selectedRpc).getNetwork();
+      const rpcNetwork = await new JsonRpcProvider(selectedRpc, undefined, { batchMaxCount: 1 }).getNetwork();
       const expectedChainId = network.chainId === null ? rpcNetwork.chainId : BigInt(network.chainId);
       if (rpcNetwork.chainId !== expectedChainId) {
         throw new Error(`Selected RPC is on chain ${rpcNetwork.chainId}; expected ${expectedChainId}.`);

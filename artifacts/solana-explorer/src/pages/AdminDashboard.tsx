@@ -959,7 +959,7 @@ function GydMintPanel({ rpcUrl, refreshKey }: { rpcUrl: string; refreshKey: numb
       }
       if (!isAddress(address)) throw new Error("The GYD contract address in Admin → Coins is invalid.");
 
-      const contract = new Contract(address, GYD_ADMIN_ABI, new JsonRpcProvider(rpcUrl));
+      const contract = new Contract(address, GYD_ADMIN_ABI, new JsonRpcProvider(rpcUrl, undefined, { batchMaxCount: 1 }));
       const [symbol, decimals, totalSupply, owner, mintable] = await Promise.all([
         contract.symbol(),
         contract.decimals(),

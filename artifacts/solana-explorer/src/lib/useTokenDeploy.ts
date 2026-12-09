@@ -131,7 +131,7 @@ export function useTokenDeploy(
 
       // Confirm the selected RPC and wallet target the same chain. Custom RPC
       // chain IDs are discovered from the endpoint instead of guessed.
-      const rpcProvider = new JsonRpcProvider(rpcUrl);
+      const rpcProvider = new JsonRpcProvider(rpcUrl, undefined, { batchMaxCount: 1 });
       const rpcNetwork = await rpcProvider.getNetwork();
       const targetChainId = selectedChainId === null
         ? rpcNetwork.chainId
@@ -149,7 +149,7 @@ export function useTokenDeploy(
         try {
           await provider.send("wallet_switchEthereumChain", [{ chainId: targetChainHex }]);
         } catch (switchErr: any) {
-          if (switchErr.code === 4902 || switchErr.code === -32603) {
+          if (switchErr.code === 4902) {
             // Network not in MetaMask — add it
             await provider.send("wallet_addEthereumChain", [{
               chainId:         targetChainHex,
@@ -280,7 +280,7 @@ export async function fetchTokenBalances(
   tokenAddresses: string[],
   rpcUrl: string,
 ): Promise<TokenBalance[]> {
-  const provider = new JsonRpcProvider(rpcUrl);
+  const provider = new JsonRpcProvider(rpcUrl, undefined, { batchMaxCount: 1 });
   const results: TokenBalance[] = [];
 
   await Promise.all(

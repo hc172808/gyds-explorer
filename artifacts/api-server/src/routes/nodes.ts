@@ -182,11 +182,11 @@ router.post("/ping", requireAdmin, async (req: AdminRequest, res) => {
       process.env.GYDS_CHAIN_ID ||
       process.env.CHAIN_ID ||
       process.env.REPLIT_CHAIN_ID ||
-      (process.env.NODE_ENV === "production" ? 198282 : 198281),
+      198282,
     );
     const expectedChainId = Number.isSafeInteger(configuredChainId) && configuredChainId > 0
       ? configuredChainId
-      : process.env.NODE_ENV === "production" ? 198282 : 198281;
+      : 198282;
     const blockNumber = block.result ? Number.parseInt(block.result, 16) : undefined;
     if (chainId !== expectedChainId) {
       res.json({

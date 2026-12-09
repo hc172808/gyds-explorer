@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { networkNodesTable } from "@workspace/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
@@ -32,6 +32,7 @@ const uniqueHttpEndpoints = (endpoints: Array<string | undefined>) =>
     .filter((endpoint, index, all) => all.indexOf(endpoint) === index);
 const MAINNET_RPC_ENDPOINTS = uniqueHttpEndpoints([
   ...REMOTE_RPC_ENDPOINTS,
+  "https://app.netlifegy.com/api/rpc",
   "http://127.0.0.1:8545",
 ]);
 const TESTNET_RPC_ENDPOINTS = [
@@ -51,10 +52,10 @@ const TESTNET_RPC_ENDPOINTS = [
 ].filter((endpoint): endpoint is string => Boolean(endpoint))
   .filter(isHttpEndpoint)
   .filter((endpoint, index, endpoints) => endpoints.indexOf(endpoint) === index);
-const DEFAULT_NETWORK = process.env.NODE_ENV === "production" ? "mainnet" : "testnet";
+const DEFAULT_NETWORK = "mainnet";
 const RPC_TIMEOUT_MS = Number(process.env.RPC_TIMEOUT_MS || 5000);
 
-router.post("/", async (req, res) => {
+async function handleRpc(req: Request, res: Response) {
   const { method, params = [], id = Date.now() } = req.body ?? {};
   const rawNetwork = req.query.network;
   if (rawNetwork !== undefined && rawNetwork !== "mainnet" && rawNetwork !== "testnet") {
@@ -116,7 +117,12 @@ router.post("/", async (req, res) => {
   }
 
   let lastError: unknown;
+  const requestHost = req.headers?.host;
+  const forwardedHost = req.headers?.["x-forwarded-host"];
   for (const endpoint of endpoints.filter(isHttpEndpoint)) {
+    const target = new URL(endpoint);
+    if (target.pathname.replace(/\/$/, "") === "/api/rpc" &&
+        (target.host === requestHost || target.host === forwardedHost)) continue;
     try {
       const chainResponse = await fetch(endpoint, {
         method: "POST",
@@ -129,7 +135,7 @@ router.post("/", async (req, res) => {
         lastError = new Error(chainPayload.error?.message || `RPC responded with ${chainResponse.status}`);
         continue;
       }
-      if (chainPayload.result !== expectedChainHex) {
+      if (typeof chainPayload.result !== "string" || !/^0x[0-9a-f]+$/i.test(chainPayload.result) || BigInt(chainPayload.result) !== BigInt(expectedChainId)) {
         lastError = new Error(`Wrong chain ID: expected ${expectedChainHex}, received ${chainPayload.result || "none"}`);
         continue;
       }
@@ -162,6 +168,31 @@ router.post("/", async (req, res) => {
     id,
     detail: lastError instanceof Error ? lastError.message : undefined,
   });
+}
+
+// Ethers and wallet extensions send JSON-RPC batches, including chain detection
+// alongside balance reads. Preserve each request ID and isolate failures.
+router.post("/", async (req, res) => {
+  if (!Array.isArray(req.body)) {
+    await handleRpc(req, res);
+    return;
+  }
+  if (req.body.length === 0 || req.body.length > 20) {
+    res.status(400).json({ jsonrpc: "2.0", error: { code: -32600, message: "RPC batches must contain 1 to 20 requests" }, id: null });
+    return;
+  }
+  const results = [];
+  // Bound upstream concurrency; a batch must not flood private node RPCs.
+  for (const body of req.body) {
+    let result: unknown;
+    const reply = {
+      status: () => reply,
+      json: (payload: unknown) => { result = payload; return reply; },
+    };
+    await handleRpc({ body, query: req.query, headers: req.headers } as Request, reply as unknown as Response);
+    results.push(result);
+  }
+  res.json(results);
 });
 
 export default router;
