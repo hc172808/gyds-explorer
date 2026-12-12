@@ -3,16 +3,16 @@ import { AlertCircle, CheckCircle2, Copy, ExternalLink, KeyRound, Smartphone, Wa
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { proxyRpcUrl } from "@/lib/networkApi";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { getNativeCoinForNetwork } from "@/lib/coins";
+import { publicWalletRpcEndpoint } from "@/lib/networkConfig";
 import {
   GYD_TOKEN,
   GYDS_NETWORK,
   addGydsNetwork,
   addGydToken,
+  checkWalletRpc,
   createWalletNetworkConfig,
-  getRpcChainId,
   getRpcUrls,
   getWalletError,
   isGydConfigured,
@@ -34,7 +34,7 @@ const WalletOnboarding = () => {
 
   const rpcEndpoint = networkType === "custom"
     ? network.rpcEndpoints[0] || ""
-    : proxyRpcUrl(undefined, networkType);
+    : publicWalletRpcEndpoint(networkType);
   const rpcUrls = useMemo(() => getRpcUrls(rpcEndpoint), [rpcEndpoint]);
   const expectedChainId = network.chainId === null ? undefined : BigInt(network.chainId);
   const chainId = expectedChainId ?? detectedChainId;
@@ -66,8 +66,8 @@ const WalletOnboarding = () => {
     }
 
     setRpcCheck({ key: rpcCheckKey, status: "checking" });
-    getRpcChainId(rpcUrls, expectedChainId)
-      .then((detected) => {
+    checkWalletRpc(rpcUrls, expectedChainId)
+      .then(({ chainId: detected }) => {
         if (!active) return;
         setDetectedChainId(detected);
         setRpcCheck({ key: rpcCheckKey, status: "ready" });
@@ -179,13 +179,14 @@ const WalletOnboarding = () => {
           )}
           {activeRpcCheck.status === "ready" && (
             <p className="mt-3 text-xs text-muted-foreground">
-              RPC verified on chain {chainId?.toString()}.
+              RPC verified on chain {chainId?.toString()} with live block reads.
             </p>
           )}
           <p className="mt-3 text-xs text-muted-foreground flex gap-2">
             <Smartphone className="h-4 w-4 shrink-0" />
           Works with compatible browser wallets. Mobile wallets may need their
-          in-app browser; upstream endpoint details are available only to administrators.
+          in-app browser. The public proxy URL is stable; server-only upstream
+          endpoint details remain available only to administrators.
           </p>
         </section>
 

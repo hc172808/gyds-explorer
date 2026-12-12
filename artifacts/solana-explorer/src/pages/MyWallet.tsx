@@ -9,9 +9,11 @@ import { useNetwork } from "@/contexts/NetworkContext";
 import { API_BASE, fetchCoinSettings, fetchNetworkNodes, proxyRpcUrl, type CoinSetting, type PublicNetworkNode } from "@/lib/networkApi";
 import { fetchTokenBalances, type TokenBalance } from "@/lib/useTokenDeploy";
 import { getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
-import { localTokenStorageKey, NETWORK_CHAIN_IDS } from "@/lib/networkConfig";
+import { localTokenStorageKey, NETWORK_CHAIN_IDS, publicWalletRpcEndpoint } from "@/lib/networkConfig";
 import {
+  addGydsNetwork,
   addTokenToWallet,
+  createWalletNetworkConfig,
   getEthereumProvider,
   getEthereumProviderForAccount,
   getRpcUrls,
@@ -274,36 +276,23 @@ export default function MyWallet() {
       }
       const selectedRpc = networkType === "custom" ? customRpcUrl.trim() : proxyRpcUrl(undefined, networkType);
       if (!selectedRpc) throw new Error("Set a custom RPC URL before adding this asset.");
-      const walletRpcUrls = getRpcUrls(selectedRpc);
+      const walletRpc = networkType === "custom" ? selectedRpc : publicWalletRpcEndpoint(networkType);
+      const walletRpcUrls = getRpcUrls(walletRpc);
       const targetChainId = network.chainId === null
         ? (await new JsonRpcProvider(selectedRpc, undefined, { batchMaxCount: 1 }).getNetwork()).chainId
         : BigInt(network.chainId);
       if (networkType !== "custom") {
         await switchToGydsNetwork(provider, walletRpcUrls, networkType);
       } else {
-        try {
-          await provider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: `0x${targetChainId.toString(16)}` }],
-          });
-        } catch (switchError) {
-          const code = (switchError as { code?: number })?.code;
-          if (code !== 4902) throw switchError;
-          const native = getNativeCoinForNetwork(networkType);
-          await provider.request({
-            method: "wallet_addEthereumChain",
-            params: [{
-              chainId: `0x${targetChainId.toString(16)}`,
-              chainName: network.name,
-              rpcUrls: walletRpcUrls,
-              nativeCurrency: { name: native.name, symbol: native.symbol, decimals: native.decimals },
-            }],
-          });
-          await provider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: `0x${targetChainId.toString(16)}` }],
-          });
-        }
+        await addGydsNetwork(
+          walletRpcUrls,
+          createWalletNetworkConfig("custom", targetChainId),
+          provider,
+        );
+        await provider.request({
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: `0x${targetChainId.toString(16)}` }],
+        });
       }
       const activeChain = await provider.request({ method: "eth_chainId" });
       if (typeof activeChain !== "string" || BigInt(activeChain) !== targetChainId) {

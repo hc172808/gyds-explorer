@@ -600,6 +600,7 @@ fi
 # Frontend must use RELATIVE paths so the app works over the bare IP, over the
 # domain, and over both http and https. Absolute localhost URLs break the browser.
 API_URL="/api"
+PUBLIC_WALLET_RPC_URL="${PUBLIC_WALLET_RPC_URL:-${BASE_URL}/api/rpc}"
 CORS_ORIGINS="http://localhost:${WEB_PORT},http://localhost"
 if [ -n "${SERVER_IP}" ]; then
   CORS_ORIGINS+=",http://${SERVER_IP}"
@@ -668,6 +669,7 @@ GYDS_REMOTE_RPC_URL_2=${GYDS_REMOTE_RPC_URL_2}
 VITE_RPC_URL=/api/rpc
 VITE_RPC_URL_2=/api/rpc
 VITE_BOOSTNODE_RPC_URL=/api/rpc
+VITE_PUBLIC_WALLET_RPC_URL=${PUBLIC_WALLET_RPC_URL}
 RPC_URL=${GYDS_REMOTE_RPC_URL}
 RPC_URL_2=${GYDS_REMOTE_RPC_URL_2}
 BOOSTNODE_RPC_URL=${GYDS_REMOTE_RPC_URL_2}

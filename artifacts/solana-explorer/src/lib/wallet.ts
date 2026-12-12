@@ -26,6 +26,8 @@ function currentOrigin() {
   return typeof window === "undefined" ? "http://localhost" : window.location.origin;
 }
 
+const DEFAULT_EXPLORER_URL = import.meta.env.VITE_EXPLORER_URL?.trim() || "https://explorer.netlifegy.com";
+
 export const GYDS_NETWORK: WalletNetworkConfig = {
   chainId: GYDS_CHAIN_HEX,
   chainName: import.meta.env.VITE_NATIVE_COIN_NAME || "GYDSChain",
@@ -34,8 +36,8 @@ export const GYDS_NETWORK: WalletNetworkConfig = {
     symbol: import.meta.env.VITE_NATIVE_COIN_SYMBOL || "GYDS",
     decimals: 18,
   },
-  blockExplorerUrl: import.meta.env.VITE_EXPLORER_URL || currentOrigin(),
-  iconUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || "/assets/gyds-logo.svg",
+  blockExplorerUrl: DEFAULT_EXPLORER_URL,
+  iconUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || `${DEFAULT_EXPLORER_URL}/assets/gyds-logo.svg`,
 };
 
 export function createWalletNetworkConfig(networkType: NetworkType, chainId: bigint): WalletNetworkConfig {
@@ -191,6 +193,7 @@ export async function getRpcChainId(
     try {
       payload = await response.json() as typeof payload;
     } catch {
+      if (!response.ok) throw new Error(`The selected RPC endpoint returned HTTP ${response.status}.`);
       throw new Error("The selected RPC endpoint returned invalid JSON.");
     }
     if (!response.ok) {
@@ -221,6 +224,64 @@ export async function getRpcChainId(
   return detectedChainId;
 }
 
+export async function getRpcBlockNumber(
+  rpcUrl: string,
+  fetcher: typeof fetch = fetch,
+): Promise<bigint> {
+  if (!isWalletSafeRpc(rpcUrl)) {
+    throw new Error("A valid RPC URL is required (HTTPS, or HTTP on localhost/an IP address).");
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "eth_blockNumber", params: [], id: 1 }),
+      signal: AbortSignal.timeout(RPC_CHECK_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const errorName = (error as { name?: string })?.name;
+    if (errorName === "TimeoutError" || errorName === "AbortError") {
+      throw new Error("The RPC request timed out while reading the latest block.");
+    }
+    throw new Error("The selected RPC endpoint could not be reached for a block read.");
+  }
+
+  let payload: { result?: unknown; error?: unknown };
+  try {
+    payload = await response.json() as typeof payload;
+  } catch {
+    if (!response.ok) throw new Error(`The selected RPC endpoint returned HTTP ${response.status}.`);
+    throw new Error("The selected RPC endpoint returned invalid JSON for eth_blockNumber.");
+  }
+  if (!response.ok) throw new Error(`The selected RPC endpoint returned HTTP ${response.status}.`);
+  if (payload.error) throw new Error("The selected RPC endpoint rejected the latest-block check.");
+  if (typeof payload.result !== "string" || !/^0x[0-9a-f]+$/i.test(payload.result)) {
+    throw new Error("The selected RPC endpoint returned an invalid latest block number.");
+  }
+  return BigInt(payload.result);
+}
+
+/** A chain-ID response alone is not enough: wallets also need live block reads. */
+export async function checkWalletRpc(
+  rpcUrls: string[],
+  expectedChainId?: bigint,
+  fetcher: typeof fetch = fetch,
+): Promise<{ rpcUrl: string; chainId: bigint; blockNumber: bigint }> {
+  let lastError: unknown;
+  for (const rpcUrl of [...new Set(rpcUrls)]) {
+    try {
+      const chainId = await getRpcChainId([rpcUrl], expectedChainId, fetcher);
+      const blockNumber = await getRpcBlockNumber(rpcUrl, fetcher);
+      return { rpcUrl, chainId, blockNumber };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("No usable RPC endpoint was provided.");
+}
+
 export async function addGydsNetwork(
   rpcUrls: string[],
   network: WalletNetworkConfig = GYDS_NETWORK,
@@ -240,13 +301,13 @@ export async function addGydsNetwork(
       ?? (error as { code?: number })?.code;
     if (code !== 4902) throw error;
   }
-  // Include only endpoints that really serve this chain; one dead secondary
-  // endpoint must not stop a wallet importing a working primary node.
+  // Include only endpoints with the right chain and live block reads; a
+  // chain-ID-only or dead endpoint makes wallets reject the whole import.
   const usableRpcUrls: string[] = [];
   let lastError: unknown;
   for (const url of rpcUrls) {
     try {
-      await getRpcChainId([url], chainId, fetcher);
+      await checkWalletRpc([url], chainId, fetcher);
       usableRpcUrls.push(url);
     } catch (error) { lastError = error; }
   }

@@ -6,6 +6,7 @@ import {
   fixedRpcEndpoint,
   getSelectedNetworkConfig,
   NETWORK_CHAIN_IDS,
+  publicWalletRpcEndpoint,
   setSelectedNetworkConfig,
 } from "../networkConfig";
 
@@ -19,6 +20,13 @@ afterEach(() => {
 describe("active network RPC configuration", () => {
   it("does not assume an upstream RPC endpoint is reachable", () => {
     expect(DEFAULT_PRIMARY_RPC).toBe("");
+  });
+
+  it("gives wallets the stable public proxy instead of a preview origin", () => {
+    expect(publicWalletRpcEndpoint("mainnet"))
+      .toBe("https://app.netlifegy.com/api/rpc?network=mainnet");
+    expect(publicWalletRpcEndpoint("testnet"))
+      .toBe("https://app.netlifegy.com/api/rpc?network=testnet");
   });
 
   it("saves changed RPC URLs through the authenticated server settings endpoint", async () => {

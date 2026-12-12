@@ -1,6 +1,6 @@
 # RPC settings
 - [x] Repair node RPC requests and wallet network switching; 24 regression tests passed and browser chain ID is 198282.
-- [ ] Verify live block/balance reads and authorized wallet login; hosted RPC returns HTTP 502 for block/balance requests, and failing node URL/admin wallet access are needed.
+- [ ] Restore hosted RPC block/balance reads (currently HTTP 502), then verify wallet import and authorized wallet login end-to-end; app now uses the stable public proxy and blocks imports when block reads fail.
 - [x] Update Go denominations and verify GYDS 18/GYD 6 with race tests and Go vet.
 - [ ] Audit scripts for errors and fix identified failures, including decimal validation.
 - [x] Configure the requested RPC URL using existing persistent admin node settings.

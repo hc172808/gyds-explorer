@@ -16,4 +16,9 @@ describe("wallet network errors", () => {
     expect(getWalletError(new Error("The request was rejected in your wallet.")))
       .toBe("The request was rejected in your wallet.");
   });
+
+  it("explains that a wallet cannot import an RPC with failed block reads", () => {
+    expect(getWalletError(new Error("The selected RPC endpoint returned HTTP 502.")))
+      .toContain("The RPC service could not reach a working node");
+  });
 });

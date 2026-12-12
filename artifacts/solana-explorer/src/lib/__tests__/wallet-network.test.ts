@@ -43,10 +43,40 @@ describe("private Testnet wallet setup", () => {
       if (method === "wallet_switchEthereumChain") throw Object.assign(new Error("Unknown chain"), { code: 4902 });
       return null;
     }) };
-    const fetcher = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(new Response(JSON.stringify({ result: "0x3068a" })));
-    await addGydsNetwork(["https://offline.example", "https://app.netlifegy.com/api/rpc"], createWalletNetworkConfig("mainnet", 198282n), provider, fetcher);
+    const fetcher = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "https://offline.example") throw new Error("Offline");
+      const method = JSON.parse(String(init?.body)).method;
+      return new Response(JSON.stringify({ result: method === "eth_chainId" ? "0x3068a" : "0x123" }));
+    });
+    await addGydsNetwork(["https://offline.example", "https://app.netlifegy.com/api/rpc"], createWalletNetworkConfig("mainnet", 198282n), provider, fetcher as typeof fetch);
     const add = vi.mocked(provider.request).mock.calls.find(([r]) => r.method === "wallet_addEthereumChain");
-    expect(add?.[0].params?.[0]).toMatchObject({ rpcUrls: ["https://app.netlifegy.com/api/rpc"], nativeCurrency: { decimals: 18 } });
+    expect(add?.[0].params?.[0]).toMatchObject({
+      rpcUrls: ["https://app.netlifegy.com/api/rpc"],
+      nativeCurrency: { decimals: 18 },
+      blockExplorerUrls: ["https://explorer.netlifegy.com/"],
+      iconUrls: ["https://explorer.netlifegy.com/assets/gyds-logo.svg"],
+    });
+  });
+
+  it("does not ask a wallet to import an RPC that only answers chain ID", async () => {
+    const provider: EthereumProvider = { request: vi.fn(async ({ method }) => {
+      if (method === "eth_chainId") return "0x1";
+      if (method === "wallet_switchEthereumChain") throw Object.assign(new Error("Unknown chain"), { code: 4902 });
+      return null;
+    }) };
+    const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const method = JSON.parse(String(init?.body)).method;
+      if (method === "eth_blockNumber") return new Response("error code: 502", { status: 502 });
+      return new Response(JSON.stringify({ result: "0x3068a" }));
+    });
+
+    await expect(addGydsNetwork(
+      ["https://app.netlifegy.com/api/rpc"],
+      createWalletNetworkConfig("mainnet", 198282n),
+      provider,
+      fetcher as typeof fetch,
+    )).rejects.toThrow("HTTP 502");
+    expect(vi.mocked(provider.request).mock.calls.some(([r]) => r.method === "wallet_addEthereumChain")).toBe(false);
   });
 
   it("builds the private Testnet network with TGYDS as its native coin", () => {
@@ -81,12 +111,17 @@ describe("private Testnet wallet setup", () => {
         throw new Error(`Unexpected wallet method: ${method}`);
       }),
     };
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x30689" }), {
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const method = JSON.parse(String(init?.body)).method;
+      return new Response(JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        result: method === "eth_chainId" ? "0x30689" : "0x123",
+      }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
-      }),
-    );
+      });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     await switchToGydsNetwork(provider, [rpcUrl], "testnet");
@@ -98,6 +133,6 @@ describe("private Testnet wallet setup", () => {
       rpcUrls: [rpcUrl],
       nativeCurrency: { name: "TGYDS", symbol: "TGYDS", decimals: 18 },
     });
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

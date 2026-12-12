@@ -6,6 +6,18 @@ export type NetworkType = "mainnet" | "testnet" | "custom";
 // The browser only calls the same-origin /api/rpc proxy.
 export const DEFAULT_PRIMARY_RPC = "";
 
+// Wallets must save a stable public endpoint, not a temporary preview origin.
+// This URL remains the API proxy, so authenticated admin node changes apply
+// without rebuilding or exposing server-only upstream settings.
+export const DEFAULT_PUBLIC_WALLET_RPC =
+  import.meta.env.VITE_PUBLIC_WALLET_RPC_URL?.trim() || "https://app.netlifegy.com/api/rpc";
+
+export function publicWalletRpcEndpoint(network: "mainnet" | "testnet"): string {
+  const url = new URL(DEFAULT_PUBLIC_WALLET_RPC);
+  url.searchParams.set("network", network);
+  return url.toString();
+}
+
 export const NETWORK_CHAIN_IDS = {
   mainnet: 198282,
   testnet: 198281,
