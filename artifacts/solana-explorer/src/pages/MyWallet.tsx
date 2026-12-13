@@ -6,10 +6,10 @@ import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNetwork } from "@/contexts/NetworkContext";
-import { API_BASE, fetchCoinSettings, fetchNetworkNodes, proxyRpcUrl, type CoinSetting, type PublicNetworkNode } from "@/lib/networkApi";
+import { API_BASE, fetchCoinSettings, fetchNetworkNodes, fetchWalletRpcSettings, proxyRpcUrl, type CoinSetting, type PublicNetworkNode } from "@/lib/networkApi";
 import { fetchTokenBalances, type TokenBalance } from "@/lib/useTokenDeploy";
 import { getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
-import { localTokenStorageKey, NETWORK_CHAIN_IDS, publicWalletRpcEndpoint } from "@/lib/networkConfig";
+import { localTokenStorageKey, NETWORK_CHAIN_IDS } from "@/lib/networkConfig";
 import {
   addGydsNetwork,
   addTokenToWallet,
@@ -276,8 +276,8 @@ export default function MyWallet() {
       }
       const selectedRpc = networkType === "custom" ? customRpcUrl.trim() : proxyRpcUrl(undefined, networkType);
       if (!selectedRpc) throw new Error("Set a custom RPC URL before adding this asset.");
-      const walletRpc = networkType === "custom" ? selectedRpc : publicWalletRpcEndpoint(networkType);
-      const walletRpcUrls = getRpcUrls(walletRpc);
+      const walletRpcUrls = networkType === "custom" ? getRpcUrls(selectedRpc)
+        : (await fetchWalletRpcSettings(networkType)).rpcUrls;
       const targetChainId = network.chainId === null
         ? (await new JsonRpcProvider(selectedRpc, undefined, { batchMaxCount: 1 }).getNetwork()).chainId
         : BigInt(network.chainId);

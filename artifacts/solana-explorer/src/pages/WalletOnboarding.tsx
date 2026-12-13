@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { getNativeCoinForNetwork } from "@/lib/coins";
-import { publicWalletRpcEndpoint } from "@/lib/networkConfig";
+import { useQuery } from "@tanstack/react-query";
+import { fetchWalletRpcSettings } from "@/lib/networkApi";
 import {
   GYD_TOKEN,
   GYDS_NETWORK,
@@ -32,10 +33,17 @@ const WalletOnboarding = () => {
   const [detectedChainId, setDetectedChainId] = useState<bigint | null>(null);
   const [rpcCheck, setRpcCheck] = useState<RpcCheck>({ key: "", status: "checking" });
 
-  const rpcEndpoint = networkType === "custom"
-    ? network.rpcEndpoints[0] || ""
-    : publicWalletRpcEndpoint(networkType);
-  const rpcUrls = useMemo(() => getRpcUrls(rpcEndpoint), [rpcEndpoint]);
+  const walletSettings = useQuery({
+    queryKey: ["wallet-rpc-settings", networkType],
+    queryFn: () => fetchWalletRpcSettings(networkType === "testnet" ? "testnet" : "mainnet"),
+    enabled: networkType !== "custom",
+    staleTime: 0,
+    retry: false,
+  });
+  const rpcUrls = useMemo(() => networkType === "custom"
+    ? getRpcUrls(network.rpcEndpoints[0] || "")
+    : walletSettings.data?.rpcUrls || [], [networkType, network.rpcEndpoints[0], walletSettings.data]);
+  const rpcEndpoint = rpcUrls.join("|");
   const expectedChainId = network.chainId === null ? undefined : BigInt(network.chainId);
   const chainId = expectedChainId ?? detectedChainId;
   const rpcCheckKey = `${networkType}:${network.chainId ?? "auto"}:${rpcEndpoint}`;
@@ -57,8 +65,10 @@ const WalletOnboarding = () => {
     if (!rpcUrls.length) {
       setRpcCheck({
         key: rpcCheckKey,
-        status: "error",
-        error: "Enter a custom RPC URL in the network selector before adding this network.",
+        status: networkType !== "custom" && walletSettings.isPending ? "checking" : "error",
+        error: networkType === "custom"
+          ? "Enter a custom RPC URL in the network selector before adding this network."
+          : walletSettings.error?.message || "No wallet RPC URL has been configured by an administrator.",
       });
       return () => {
         active = false;
@@ -84,12 +94,13 @@ const WalletOnboarding = () => {
     return () => {
       active = false;
     };
-  }, [expectedChainId, network.chainId, rpcCheckKey, rpcUrls]);
+  }, [expectedChainId, network.chainId, rpcCheckKey, rpcUrls, networkType, walletSettings.isPending, walletSettings.error]);
 
   const manualDetails = [
     ["Network name", walletNetwork.chainName],
     ["Chain ID", chainId === null ? "Not detected from RPC" : `${walletNetwork.chainId} (${chainId.toString()})`],
-    ["RPC URL", rpcUrls[0] || "Enter a custom RPC in the network selector."],
+    ["RPC URL", rpcUrls[0] || "Waiting for RPC settings…"],
+    ...(rpcUrls[1] ? [["Fallback RPC URL", rpcUrls[1]]] : []),
     ["Currency", `${walletNetwork.nativeCurrency.name} (${walletNetwork.nativeCurrency.symbol})`],
     ["Decimals", String(walletNetwork.nativeCurrency.decimals)],
     ["Block explorer", GYDS_NETWORK.blockExplorerUrl],
@@ -143,6 +154,7 @@ const WalletOnboarding = () => {
           Add the network first, then import GYD as a separate token. Your wallet
           will always ask you to approve each metadata request.
         </p>
+        <p className="mt-2 text-sm text-muted-foreground">Network setup uses the public RPC URLs saved by your administrator.</p>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">

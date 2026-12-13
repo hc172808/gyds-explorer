@@ -1,4 +1,5 @@
 # RPC settings
+- [ ] Add persistent admin public wallet RPC settings and verify saved URLs reach wallet imports and manual setup details.
 - [x] Repair node RPC requests and wallet network switching; 24 regression tests passed and browser chain ID is 198282.
 - [ ] Restore hosted RPC block/balance reads (currently HTTP 502), then verify wallet import and authorized wallet login end-to-end; app now uses the stable public proxy and blocks imports when block reads fail.
 - [x] Update Go denominations and verify GYDS 18/GYD 6 with race tests and Go vet.

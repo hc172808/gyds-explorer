@@ -1,5 +1,4 @@
-import { GYDS_CHAIN_HEX, GYDS_CHAIN_ID } from "./useTokenDeploy";
-import { NETWORK_CHAIN_IDS } from "./networkConfig";
+import { GYDS_CHAIN_HEX, GYDS_CHAIN_ID, NETWORK_CHAIN_IDS } from "./networkConfig";
 import { getEthereumProvider } from "./ethereumProvider";
 import { getNativeCoinForNetwork } from "./coins";
 import type { EthereumProvider } from "./ethereumProvider";

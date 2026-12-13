@@ -23,6 +23,7 @@ import {
   fetchCoinSettings,
   fetchNetworkNodes,
   fetchRuntimeNodeSettings,
+  fetchWalletRpcSettings,
   pingNetworkNode,
   proxyRpcUrl,
   saveRuntimeNodeSettings,
@@ -37,11 +38,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { fetchAutoUpdateSettings, saveAutoUpdateSettings, type AutoUpdateSettings } from "@/lib/systemSettingsApi";
 import RpcStatusPanel from "@/components/RpcStatusPanel";
+import WalletRpcSettings from "@/components/WalletRpcSettings";
 import { BrowserProvider, Contract, JsonRpcProvider, formatUnits, isAddress, parseUnits } from "ethers";
 import { GYDS_CHAIN_HEX, GYDS_CHAIN_ID } from "@/lib/useTokenDeploy";
 import TGYD_TEST_TOKEN_SOURCE from "@/lib/TGYDTestToken.sol?raw";
 import { getNativeCoinForNetwork } from "@/lib/coins";
-import { getEthereumProviderForAccount } from "@/lib/wallet";
+import { getEthereumProviderForAccount, switchToGydsNetwork } from "@/lib/wallet";
 import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@/lib/networkConfig";
 
 const API_BASE = API_BASE_URL;
@@ -250,6 +252,7 @@ ${configuredNodes.map((node) => [
   return (
     <div className="space-y-5">
       <RpcStatusPanel />
+      <WalletRpcSettings />
 
       {/* RPC Endpoints */}
       <div className="bg-card border border-border rounded-xl p-5">
@@ -1065,21 +1068,7 @@ function GydMintPanel({ rpcUrl, refreshKey }: { rpcUrl: string; refreshKey: numb
 
       const network = await browserProvider.getNetwork();
       if (network.chainId !== GYDS_CHAIN_ID) {
-        try {
-          await browserProvider.send("wallet_switchEthereumChain", [{ chainId: GYDS_CHAIN_HEX }]);
-        } catch (switchError: any) {
-          if (switchError?.code === 4902) {
-            await browserProvider.send("wallet_addEthereumChain", [{
-              chainId: GYDS_CHAIN_HEX,
-              chainName: "GYDS Network",
-              rpcUrls: [rpcUrl],
-              nativeCurrency: { name: "GYDS", symbol: "GYDS", decimals: 18 },
-            }]);
-            await browserProvider.send("wallet_switchEthereumChain", [{ chainId: GYDS_CHAIN_HEX }]);
-          } else {
-            throw switchError;
-          }
-        }
+        await switchToGydsNetwork(ethereum, (await fetchWalletRpcSettings("mainnet")).rpcUrls);
         browserProvider = new BrowserProvider(ethereum);
         signer = await browserProvider.getSigner();
         signerAddress = await signer.getAddress();

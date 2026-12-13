@@ -3,6 +3,25 @@ import { API_BASE_URL } from "./apiBase";
 
 export const API_BASE = API_BASE_URL;
 
+export interface WalletRpcSettings {
+  network: "mainnet" | "testnet";
+  rpcUrls: string[];
+}
+
+export async function fetchWalletRpcSettings(network: "mainnet" | "testnet"): Promise<WalletRpcSettings> {
+  const response = await fetch(`${API_BASE}/system/wallet-rpc?network=${network}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Could not load admin wallet RPC settings"));
+  return response.json();
+}
+
+export async function saveWalletRpcSettings(input: WalletRpcSettings): Promise<WalletRpcSettings> {
+  const response = await fetch(`${API_BASE}/system/wallet-rpc`, {
+    method: "PUT", headers: authHeaders(), body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(await parseError(response, "Could not save wallet RPC settings"));
+  return response.json();
+}
+
 export type NetworkNodeType = "main" | "full" | "lite" | "rpc" | "boost" | "validator" | "boot";
 
 export interface NetworkNode {

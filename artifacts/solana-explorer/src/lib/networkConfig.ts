@@ -22,6 +22,9 @@ export const NETWORK_CHAIN_IDS = {
   mainnet: 198282,
   testnet: 198281,
 };
+const configuredChainId = Number(import.meta.env.VITE_CHAIN_ID || 198282);
+export const GYDS_CHAIN_ID = BigInt(Number.isSafeInteger(configuredChainId) && configuredChainId > 0 ? configuredChainId : 198282);
+export const GYDS_CHAIN_HEX = `0x${GYDS_CHAIN_ID.toString(16)}`;
 export const TESTNET_ADMIN_WALLET = (
   import.meta.env.VITE_TESTNET_ADMIN_WALLET || "0x6422d12bfaddee5142bfad21b3006a74d09017b1"
 ).toLowerCase();

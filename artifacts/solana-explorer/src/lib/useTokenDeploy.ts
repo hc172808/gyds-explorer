@@ -4,11 +4,11 @@ import TOKEN_ARTIFACT from "./gyds-token-artifact.json";
 import TGYD_TOKEN_ARTIFACT from "./tgyd-token-artifact.json";
 import { getEthereumProvider, getEthereumProviderForAccount } from "./ethereumProvider";
 import { getNativeCoinForNetwork } from "./coins";
-import { NETWORK_CHAIN_IDS, type NetworkType } from "./networkConfig";
+import { GYDS_CHAIN_ID, NETWORK_CHAIN_IDS, type NetworkType } from "./networkConfig";
+import { fetchWalletRpcSettings } from "./networkApi";
+import { addGydsNetwork, createWalletNetworkConfig } from "./wallet";
 
-const configuredChainId = Number(import.meta.env.VITE_CHAIN_ID || 198282);
-export const GYDS_CHAIN_ID   = BigInt(Number.isSafeInteger(configuredChainId) && configuredChainId > 0 ? configuredChainId : 198282);
-export const GYDS_CHAIN_HEX  = `0x${GYDS_CHAIN_ID.toString(16)}`;
+export { GYDS_CHAIN_ID, GYDS_CHAIN_HEX } from "./networkConfig";
 
 export type DeployStatus = "idle" | "connecting" | "switching" | "deploying" | "confirming" | "success" | "error";
 
@@ -146,27 +146,10 @@ export function useTokenDeploy(
       const network = await provider.getNetwork();
       if (network.chainId !== targetChainId) {
         setStatus("switching");
-        try {
-          await provider.send("wallet_switchEthereumChain", [{ chainId: targetChainHex }]);
-        } catch (switchErr: any) {
-          if (switchErr.code === 4902) {
-            // Network not in MetaMask — add it
-            await provider.send("wallet_addEthereumChain", [{
-              chainId:         targetChainHex,
-              chainName:       selectedNetworkName,
-              rpcUrls:         [rpcUrl],
-              nativeCurrency:  {
-                name: getNativeCoinForNetwork(selectedNetworkType).name,
-                symbol: getNativeCoinForNetwork(selectedNetworkType).symbol,
-                decimals: getNativeCoinForNetwork(selectedNetworkType).decimals,
-              },
-            }]);
-            // After adding, switch again
-            await provider.send("wallet_switchEthereumChain", [{ chainId: targetChainHex }]);
-          } else {
-            throw switchErr;
-          }
-        }
+        const walletRpcUrls = selectedNetworkType === "custom" ? [rpcUrl]
+          : (await fetchWalletRpcSettings(selectedNetworkType)).rpcUrls;
+        await addGydsNetwork(walletRpcUrls, createWalletNetworkConfig(selectedNetworkType, targetChainId), ethereum);
+        await ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: targetChainHex }] });
         // Re-acquire signer after switch
         const refreshed = new BrowserProvider(ethereum);
         const refreshedSigner = await refreshed.getSigner();
