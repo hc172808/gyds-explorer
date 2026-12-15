@@ -105,7 +105,7 @@ export default function AboutCoins() {
                 <img src={coin.logoUrl || "/assets/gyds-logo.svg"} alt="" className="h-14 w-14 rounded-2xl border border-border bg-secondary object-cover" />
                 <div>
                   <p className="text-xs uppercase tracking-[0.2em] text-primary">{coin.symbol}</p>
-                  <h2 className="mt-1 text-2xl font-semibold">{coin.name}</h2>
+                  <h2 className="mt-1 text-2xl font-semibold">{coin.contractAddress || coin.symbol === nativeCoin.symbol ? <Link to={`/tokens/${coin.contractAddress || "native"}`} className="hover:text-primary">{coin.name}</Link> : coin.name}</h2>
                   <p className="mt-1 text-xs text-muted-foreground">{coin.decimals} decimal places</p>
                 </div>
               </div>
@@ -122,7 +122,7 @@ export default function AboutCoins() {
 
         <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
           <Link to="/wallet" className="hover:text-primary hover:underline">Open wallet</Link>
-          <Link to="/tokens" className="hover:text-primary hover:underline">Look up balances</Link>
+          <Link to="/token-balances" className="hover:text-primary hover:underline">Look up balances</Link>
         </div>
       </motion.div>
     </div>

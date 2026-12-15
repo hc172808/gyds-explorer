@@ -1,0 +1,105 @@
+import { useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BrowserProvider, Contract, isAddress } from "ethers";
+import { ArrowLeft, Coins, Copy, Wallet } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useNetwork } from "@/contexts/NetworkContext";
+import { formatUnitsRaw, getNativeCoinForNetwork } from "@/lib/coins";
+import { fetchCoinSettings } from "@/lib/networkApi";
+import { getEthereumProvider } from "@/lib/ethereumProvider";
+import { fetchTokenDetails, fetchTokenHolding, fetchRecentTokenTransfers, validateTokenSend, validateTokenChain } from "@/lib/tokenDetails";
+import { rpcCall } from "@/lib/rpc";
+
+const short = (value: string) => `${value.slice(0, 8)}…${value.slice(-6)}`;
+const unavailable = "Not available";
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="rounded-xl border border-border bg-card p-5 space-y-4"><h2 className="text-lg font-semibold">{title}</h2>{children}</section>;
+}
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div className="space-y-1 min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm break-words">{value}</dd></div>;
+}
+export default function TokenDetail() {
+  const { contractAddress = "" } = useParams();
+  const { network, networkType } = useNetwork();
+  const [params, setParams] = useSearchParams();
+  const client = useQueryClient();
+  const native = contractAddress === "native";
+  const valid = native || isAddress(contractAddress);
+  const coin = getNativeCoinForNetwork(networkType);
+  const identity = [networkType, network.chainId, ...network.rpcEndpoints];
+  const [wallet, setWallet] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const [amount, setAmount] = useState("");
+  const [confirmedHash, setConfirmedHash] = useState("");
+  const settings = useQuery({ queryKey: ["coin-settings", networkType, network.chainId], queryFn: fetchCoinSettings, enabled: networkType === "mainnet" });
+  const details = useQuery({ queryKey: ["token-details", contractAddress, ...identity], queryFn: () => fetchTokenDetails(contractAddress, network.chainId), enabled: valid && !native, retry: false });
+  const holding = useQuery({ queryKey: ["token-holding", contractAddress, wallet, ...identity], queryFn: async () => { if (!native) return fetchTokenHolding(contractAddress, wallet, network.chainId); await validateTokenChain(network.chainId); return BigInt(String(await rpcCall("eth_getBalance", [wallet, "latest"]))); }, enabled: Boolean(wallet) && valid && (native || Boolean(details.data)), retry: false });
+  const history = useQuery({ queryKey: ["token-transfers", contractAddress, ...identity], queryFn: () => fetchRecentTokenTransfers(contractAddress, network.chainId), enabled: Boolean(details.data) && !native, retry: false });
+  const metadata = settings.data?.find(c => native ? !c.contractAddress && c.symbol === coin.symbol : c.contractAddress?.toLowerCase() === contractAddress.toLowerCase());
+  const token = details.data;
+  const decimals = native ? coin.decimals : token?.decimals ?? 0;
+  const symbol = native ? coin.symbol : token?.symbol ?? "Token";
+  const name = native ? metadata?.name || coin.name : token?.name || "Token details";
+  const connect = useMutation({ mutationFn: async () => {
+    const provider = getEthereumProvider();
+    if (!provider) throw new Error("Open this page in an EVM-compatible wallet browser or connect a browser wallet.");
+    const accounts = await provider.request({ method: "eth_requestAccounts" });
+    if (!Array.isArray(accounts) || !isAddress(accounts[0])) throw new Error("The wallet did not return a valid account.");
+    return String(accounts[0]);
+  }, onSuccess: setWallet, onError: e => toast.error(e.message) });
+  const importToken = useMutation({ mutationFn: async () => {
+    const provider = getEthereumProvider();
+    if (!provider || !token) throw new Error("Connect a compatible wallet first.");
+    const chain = BigInt(String(await provider.request({ method: "eth_chainId" })));
+    if (network.chainId === null || chain !== BigInt(network.chainId)) throw new Error("Switch your wallet to the selected network before importing this token.");
+    const accepted = await provider.request({ method: "wallet_watchAsset", params: { type: "ERC20", options: { address: token.address, symbol: token.symbol, decimals: token.decimals } } as unknown as unknown[] });
+    if (accepted !== true) throw new Error("Your wallet did not confirm the token import. Import it manually using the contract address and decimals below.");
+  }, onSuccess: () => toast.success("Token added to wallet"), onError: e => toast.error(e.message) });
+  const send = useMutation({ mutationFn: async () => {
+    const provider = getEthereumProvider();
+    if (!provider || !token || !wallet || holding.data === undefined) throw new Error("Connect your wallet and load its token balance first.");
+    const raw = validateTokenSend(recipient.trim(), amount.trim(), token.decimals, holding.data);
+    if (recipient.trim().toLowerCase() === token.address.toLowerCase()) throw new Error("Use a recipient wallet address, not this token's contract address.");
+    const browser = new BrowserProvider(provider);
+    const active = await browser.getNetwork();
+    if (network.chainId === null || active.chainId !== BigInt(network.chainId)) throw new Error("Switch your wallet to the selected network before sending.");
+    const signer = await browser.getSigner();
+    if ((await signer.getAddress()).toLowerCase() !== wallet.toLowerCase()) throw new Error("Your wallet account changed. Connect the current account before sending.");
+    const contract = new Contract(token.address, ["function transfer(address,uint256) returns (bool)"], signer);
+    const tx = await contract.transfer(recipient.trim(), raw);
+    const receipt = await tx.wait();
+    if (!receipt || receipt.status !== 1) throw new Error("The transfer was not confirmed successfully.");
+    return tx.hash as string;
+  }, onSuccess: hash => { setConfirmedHash(hash); setAmount(""); client.invalidateQueries({ queryKey: ["token-holding", contractAddress] }); client.invalidateQueries({ queryKey: ["token-transfers", contractAddress] }); toast.success("Token transfer confirmed"); }, onError: e => toast.error(e.message) });
+  const copy = async (value: string) => { try { await navigator.clipboard.writeText(value); toast.success("Copied to clipboard"); } catch { toast.error("Could not copy. Select and copy the address manually."); } };
+  const setFilter = (key: string, value: string) => setParams(previous => { const next = new URLSearchParams(previous); next.set(key, value); if (key !== "page") next.set("page", "1"); return next; });
+  const search = params.get("search") || "", type = params.get("type") || "all";
+  const filtered = (history.data?.transfers ?? []).filter(t => (type === "all" || t.type === type) && `${t.hash} ${t.from} ${t.to}`.toLowerCase().includes(search.toLowerCase()));
+  const pages = Math.max(1, Math.ceil(filtered.length / 20));
+  const page = Math.min(pages, Math.max(1, Number.parseInt(params.get("page") || "1", 10) || 1));
+  if (!valid) return <div className="container max-w-5xl mx-auto p-8 space-y-4"><h1 className="text-2xl font-bold">Invalid token address</h1><p className="text-muted-foreground">Use a valid 0x contract address from the selected network.</p><Link to="/tokens" className="text-primary">Back to tokens</Link></div>;
+  return <div className="container mx-auto max-w-6xl px-4 py-8 space-y-6">
+    <Link to="/tokens" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"><ArrowLeft className="h-4 w-4" /> All tokens</Link>
+    <header className="flex flex-wrap justify-between gap-4 items-center"><div className="flex gap-4 items-center">{metadata?.logoUrl || native ? <img src={metadata?.logoUrl || "/assets/gyds-logo.svg"} alt="" className="h-14 w-14 rounded-xl" /> : <div className="rounded-xl bg-primary/10 p-3"><Coins className="h-8 w-8 text-primary" /></div>}<div><p className="text-xs text-primary uppercase tracking-widest">{network.name} · {native ? "Native coin" : "Token contract"}</p><h1 className="text-3xl font-bold">{name}</h1><p className="text-sm text-muted-foreground">{symbol} · Chain ID {network.chainId ?? "Custom"}</p></div></div><Button variant="outline" onClick={() => { details.refetch(); history.refetch(); if (wallet) holding.refetch(); }} disabled={native}>Refresh token</Button></header>
+    {details.isLoading && <div role="status" className="rounded-xl border border-border bg-card p-6 animate-pulse">Reading token contract…</div>}
+    {details.isError && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 space-y-3"><p>{details.error.message}</p><Button variant="outline" onClick={() => details.refetch()}>Retry token details</Button></div>}
+    <p className="text-sm text-muted-foreground leading-relaxed">{metadata?.description || (native ? "Native currency used to pay transaction gas on this network." : "No verified description has been published for this contract.")}</p>
+    {(native || token) && <>
+      <Panel title="Token overview"><dl className="grid grid-cols-2 md:grid-cols-4 gap-5"><Field label="Current price" value={unavailable} /><Field label="24-hour change" value={unavailable} /><Field label="Market capitalization" value={unavailable} /><Field label="Trading volume" value={unavailable} /><Field label="Total supply" value={token ? `${formatUnitsRaw(token.totalSupply, decimals, { grouping: true })} ${symbol}` : "Not independently verified"} /><Field label="Circulating supply" value={unavailable} /><Field label="Maximum supply" value={unavailable} /><Field label="Number of holders" value="Not indexed" /></dl></Panel>
+      <Panel title="Price analytics"><div className="rounded-lg border border-dashed border-border p-8 text-center"><p className="text-sm text-muted-foreground">Historical price, volume and market capitalization data are unavailable.</p><p className="text-xs text-muted-foreground mt-2">No verified market-data source is connected. An intended peg is not a market price.</p></div></Panel>
+      <div className="grid lg:grid-cols-2 gap-6"><Panel title="Your holdings">
+        {!wallet ? <><p className="text-sm text-muted-foreground">Connect your wallet to read your balance. Connecting does not send a transaction.</p><Button onClick={() => connect.mutate()} disabled={connect.isPending}><Wallet className="h-4 w-4 mr-2" />Connect wallet</Button></> : <><p className="font-mono text-xs break-all">{wallet}</p><p className="text-2xl font-mono">{holding.isLoading ? "Loading balance…" : holding.data !== undefined ? `${formatUnitsRaw(holding.data, decimals, { maxFractionDigits: decimals })} ${symbol}` : "Balance unavailable"}</p>{holding.isError && <button className="text-sm text-primary" onClick={() => holding.refetch()}>Retry wallet balance</button>}<p className="text-xs text-muted-foreground">Portfolio value and allocation require verified market prices.</p><Button variant="outline" onClick={() => copy(wallet)}><Copy className="h-4 w-4 mr-2" />Receive: copy wallet address</Button><Button variant="ghost" onClick={() => connect.mutate()}>Reconnect wallet</Button></>}
+        {native ? <Link to="/wallet/setup" className="block text-sm text-primary">Add network to wallet</Link> : <Button variant="outline" onClick={() => importToken.mutate()} disabled={importToken.isPending}>Add token to wallet</Button>}
+      </Panel><Panel title="Send token">{native ? <Link to="/wallet" className="text-sm text-primary">Open wallet to send {symbol}</Link> : <form onSubmit={e => { e.preventDefault(); send.mutate(); }} className="space-y-3"><label className="block text-xs text-muted-foreground">Recipient wallet address<Input aria-label="Recipient wallet address" value={recipient} onChange={e => setRecipient(e.target.value)} placeholder="0x…" className="mt-1 font-mono" /></label><label className="block text-xs text-muted-foreground">Token amount<Input aria-label="Token amount" inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0.00" className="mt-1" /></label><p className="text-xs text-muted-foreground">Your wallet will request approval. You need {coin.symbol} for gas. Never send tokens to their own contract.</p><Button type="submit" disabled={!wallet || holding.data === undefined || send.isPending}>{send.isPending ? "Awaiting wallet confirmation…" : "Review in wallet"}</Button>{confirmedHash && <Link to={`/tx/${confirmedHash}`} className="block text-sm text-primary">View confirmed transfer</Link>}</form>}</Panel></div>
+      <Panel title="Contract information"><dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5"><Field label="Contract address" value={native ? "Not applicable — native currency" : <div className="flex gap-2 items-start"><Link to={`/address/${contractAddress}`} className="font-mono text-primary break-all">{contractAddress}</Link><button aria-label="Copy contract address" onClick={() => copy(contractAddress)}><Copy className="h-4 w-4" /></button></div>} /><Field label="Blockchain network" value={`${network.name} · ${network.chainId ?? "Custom chain"}`} /><Field label="Token standard" value={native ? "Native currency" : "ERC-20 metadata readable"} /><Field label="Decimals" value={decimals} /><Field label="Owner" value={token?.owner ? <Link to={`/address/${token.owner}`} className="text-primary font-mono break-all">{token.owner}</Link> : unavailable} /><Field label="Pausable state" value={token?.paused === null || !token ? "Not reported by contract" : token.paused ? "Paused" : "Not paused"} /><Field label="Contract creator / creation transaction" value="Not indexed" /><Field label="Verified source status" value="Not verified by this explorer" /><Field label="Minting / burning permissions" value="Not independently verified" /></dl></Panel>
+      {!native && <Panel title="Transaction history"><p className="text-xs text-muted-foreground">{history.data ? `Transfer events from blocks ${history.data.fromBlock}–${history.data.toBlock}. This is a bounded recent scan, not full lifetime history.` : "Scanning the most recent 2,000 blocks for Transfer events."} Contract interactions and timestamps need indexer support. Mined events are not a guarantee of finality.</p><div className="flex flex-wrap gap-3"><Input aria-label="Search token transactions" placeholder="Search hash or address" value={search} onChange={e => setFilter("search", e.target.value)} className="flex-1 min-w-0" /><select aria-label="Transaction type" value={type} onChange={e => setFilter("type", e.target.value)} className="rounded-md bg-background border border-border px-3 py-2 text-sm"><option value="all">All transfers</option><option value="transfer">Transfers</option><option value="mint">Minting</option><option value="burn">Burning</option></select></div>
+        {history.isLoading ? <p role="status">Loading transfer events…</p> : history.isError ? <div role="alert"><p className="text-sm text-muted-foreground">Transfer history unavailable: {history.error.message}</p><Button variant="outline" onClick={() => history.refetch()}>Retry transfers</Button></div> : filtered.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No matching Transfer events in the scanned block range.</p> : <div className="overflow-x-auto"><table className="w-full text-sm whitespace-nowrap"><thead><tr className="text-muted-foreground border-b border-border">{["Transaction", "Type", "From", "To", "Amount", "Block", "Status"].map(h => <th key={h} className="text-left py-3 pr-5 font-normal">{h}</th>)}</tr></thead><tbody>{filtered.slice((page - 1) * 20, page * 20).map(t => <tr key={`${t.hash}:${t.index}`} className="border-b border-border/50"><td className="py-3 pr-5"><Link to={`/tx/${t.hash}`} className="text-primary font-mono">{short(t.hash)}</Link></td><td className="pr-5 capitalize">{t.type}</td><td className="pr-5"><Link to={`/address/${t.from}`} className="text-primary font-mono">{short(t.from)}</Link></td><td className="pr-5"><Link to={`/address/${t.to}`} className="text-primary font-mono">{short(t.to)}</Link></td><td className="pr-5 font-mono">{formatUnitsRaw(t.amount, decimals)} {symbol}</td><td className="pr-5"><Link to={`/block/${t.block}`} className="text-primary">{t.block}</Link></td><td>Mined event</td></tr>)}</tbody></table></div>}
+        {filtered.length > 0 && <div className="flex items-center justify-between"><Button variant="outline" disabled={page <= 1} onClick={() => setFilter("page", String(page - 1))}>Previous</Button><span className="text-xs text-muted-foreground">Page {page} of {pages}</span><Button variant="outline" disabled={page >= pages} onClick={() => setFilter("page", String(page + 1))}>Next</Button></div>}
+      </Panel>}
+      <div className="grid md:grid-cols-2 gap-6"><Panel title="Holder analytics"><p className="text-sm text-muted-foreground">Holder count, top holders and distribution are unavailable until complete token transfer indexing is connected. Recent logs cannot establish all current holders.</p></Panel><Panel title="Tokenomics & ecosystem"><p className="text-sm text-muted-foreground">No verified allocation or vesting data has been published. Reserves, redemption, peg maintenance, staking, audits and oracle integrations are not verified here.</p>{native && <p className="text-sm text-muted-foreground">{symbol} is the native gas currency; other utilities require verified implementation data.</p>}</Panel></div>
+    </>}
+  </div>;
+}

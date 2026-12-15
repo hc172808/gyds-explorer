@@ -1709,3 +1709,7 @@ protocol balances have been erased.
       verify the same genesis hash, chain ID `198281`, Geth version, peer/sync
       health, and local RPC. Publish test RPC only through the separate
       Cloudflare Tunnel hostname; keep ports `9545/9546` private.
+
+## Token details implementation — 2026-12-15
+
+See [to-do.md](to-do.md) for the ordered token-page requirements, missing data sources, implementation progress, and verification blockers. Existing deployment tasks above remain unchanged.

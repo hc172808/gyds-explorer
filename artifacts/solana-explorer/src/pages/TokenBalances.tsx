@@ -111,7 +111,7 @@ export default function TokenBalances() {
     setTokenBalances([]);
 
     try {
-      const provider = new JsonRpcProvider(rpcUrl);
+      const provider = new JsonRpcProvider(rpcUrl, undefined, { batchMaxCount: 1 });
 
       const [native, tokens] = await Promise.all([
         provider.getBalance(addr),
@@ -123,7 +123,7 @@ export default function TokenBalances() {
       setNativeBalance(native);
       setTokenBalances(tokens);
       setLastFetched(new Date());
-      navigate(`/tokens/${addr}`, { replace: true });
+      navigate(`/token-balances/${addr}`, { replace: true });
     } catch {
       setError("Could not load balances. The GYDS network service may be temporarily unavailable.");
     } finally {
@@ -269,12 +269,12 @@ export default function TokenBalances() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium">{t.name}</p>
+                          <Link to={`/tokens/${t.contractAddress}`} className="text-sm font-medium text-primary hover:underline">{t.name}</Link>
                           <span className="text-xs text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">{t.symbol}</span>
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <Link
-                            to={`/address/${t.contractAddress}`}
+                            to={`/tokens/${t.contractAddress}`}
                             className="text-xs font-mono text-muted-foreground hover:text-primary transition-colors"
                           >
                             {shortAddr(t.contractAddress)}

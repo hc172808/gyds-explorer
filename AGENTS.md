@@ -7,3 +7,5 @@
 - Disable automatic batching for explorer ethers RPC reads to support deployed single-request RPC services; the API proxy accepts bounded batches for wallet extensions and never forwards to itself.
 - Switch to an existing wallet network before attempting to add it; only an unknown-chain error permits network creation, so generic node failures cannot trigger duplicate imports.
 - Store wallet-facing public RPC URLs per network in the existing system settings table, separate from private node upstreams; all wallet import paths read these settings to avoid stale or localhost imports.
+- Keep token details RPC reads in a shared tokenDetails module with chain validation, integer amounts and optional metadata; never infer market or holder analytics from incomplete recent logs.
+- Reserve /tokens/:contractAddress for asset details and /token-balances/:address for wallet balance lookups so token and wallet addresses cannot be confused.

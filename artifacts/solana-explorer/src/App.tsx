@@ -19,6 +19,8 @@ import FeatureGates from "./pages/FeatureGates";
 import AdminDashboard from "./pages/AdminDashboard";
 import TermsOfService from "./pages/TermsOfService";
 import TokenBalances from "./pages/TokenBalances";
+import TokenList from "./pages/TokenList";
+import TokenDetail from "./pages/TokenDetail";
 import WalletOnboarding from "./pages/WalletOnboarding";
 import MyWallet from "./pages/MyWallet";
 import Swap from "./pages/Swap";
@@ -52,8 +54,10 @@ const App = () => (
                 <Route path="/simd-296" element={<SimD296 />} />
                 <Route path="/feature-gates" element={<FeatureGates />} />
                 <Route path="/admin" element={<AdminDashboard />} />
-                <Route path="/tokens" element={<TokenBalances />} />
-                <Route path="/tokens/:address" element={<TokenBalances />} />
+                <Route path="/tokens" element={<TokenList />} />
+                <Route path="/tokens/:contractAddress" element={<TokenDetail />} />
+                <Route path="/token-balances" element={<TokenBalances />} />
+                <Route path="/token-balances/:address" element={<TokenBalances />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/swap" element={<Swap />} />
                 <Route path="/wallet" element={<MyWallet />} />
