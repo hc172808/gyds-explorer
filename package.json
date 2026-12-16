@@ -21,6 +21,7 @@
     "typecheck:libs": "tsc --build",
     "typecheck": "bash scripts/typecheck-all.sh",
     "test": "npm run test --workspace=@workspace/solana-explorer && npm run test:indexer && npm run test:node-setup && npm run test:auto-update && npm run test:deploy-token",
+    "test:gyd": "node --test --test-concurrency=1 scripts/test/gyd-protocol.test.cjs",
     "test:indexer": "node --test indexer/test/*.test.js",
     "test:node-setup": "node --test scripts/test/node-setup.test.cjs",
     "gyds:export-admin-key": "node scripts/export-gyds-admin-key.cjs",
@@ -31,10 +32,12 @@
   },
   "private": true,
   "devDependencies": {
+    "ganache": "7.9.2",
     "prettier": "^3.8.4",
     "typescript": "~5.9.3"
   },
   "dependencies": {
+    "@openzeppelin/contracts": "5.4.0",
     "dotenv": "^17.4.2",
     "ethers": "^6.17.0",
     "solc": "^0.8.30"

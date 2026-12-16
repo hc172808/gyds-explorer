@@ -12,3 +12,8 @@
 - [ ] Implement and verify the available token overview, navigation, wallet actions, and bounded RPC transfer history; track data-source blockers in to-do.md.
 
 - [ ] Explain market-data prerequisites and practical launch options; owner confirms no provider or trading venue is connected.
+
+# GYD protocol request — 2026-12-16
+- [x] Add uploaded master requirements to todo.md in ordered stages and record confirmed six-decimal GYD.
+- [ ] Complete and test isolated token and reserve-arithmetic foundations locally; do not enable issuance or deploy Mainnet.
+- [!] Complete subsequent registry/vault/oracle/controller/indexer/dashboard rollout after verified collateral/feed and governance configuration are available; full steps remain in todo.md.

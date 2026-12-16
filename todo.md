@@ -1713,3 +1713,63 @@ protocol balances have been erased.
 ## Token details implementation — 2026-12-15
 
 See [to-do.md](to-do.md) for the ordered token-page requirements, missing data sources, implementation progress, and verification blockers. Existing deployment tasks above remain unchanged.
+
+
+# GYD multi-collateral stablecoin protocol — 2026-12-16
+
+This is the ordered implementation checklist for the uploaded MASTER DEVELOPMENT PROMPT. Earlier deployment and token-page checklists remain preserved. **Owner override: GYD uses 6 decimals, not 18.** Existing GYD contracts/balances, GYDS native gas (18 decimals), Mainnet chain ID 198282 and administrator-managed RPC settings must remain unchanged. The brief names https://rpc.netlifegy.com as its target, but must not overwrite runtime settings or presume connectivity.
+
+Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPLEMENTED; [!] BLOCKED BY EXTERNAL DEPENDENCY. Code awaiting execution tests is explicitly identified.
+
+## Stage 1 — Inspect and preserve existing infrastructure
+- [x] Inspect Solidity: token-contract.sol uses ^0.8.20, general owner minting/burning, configurable decimals; contracts/GYDSDexTestnet.sol is a testnet AMM, not protocol reserves. Root solc compiler exists; no Hardhat/Foundry configuration found.
+- [x] Inspect explorer/wallet/token deployment: existing token details, RPC reads, runtime public wallet RPC settings and wallet-signed deployment can be reused. Do not reuse unrestricted owner minting for collateral-backed GYD.
+- [x] Inspect API/PostgreSQL/indexer/auth: existing Express wallet-signature/JWT admin checks, coin settings and block/transaction indexing exist. Protocol collateral/oracle/claim event indexing is missing.
+- [x] Resolve decimals: owner confirmed 6 for the new GYD protocol; no stored balances are rescaled.
+- [x] Record architecture and reserve formulas in docs/gyd/ARCHITECTURE.md and RESERVE_ACCOUNTING.md.
+
+## Stage 2 — Local contract foundations
+- [ ] Compile and execute tests for isolated GYDToken: fixed name/symbol, 6 decimals, zero initial supply, immutable contract-only controller, allowance-based burning, role-separated pause/recovery, mint/burn events, no administrator minting.
+- [ ] Compile and execute tests for ReserveMath: verified-price input interface, decimal normalization, haircuts, 100% minimum, 110% preferred issuance capacity, burned pending liabilities, conservative rounding, redemption fees.
+- [ ] Add fuzz/invariant transaction-sequence tests; arithmetic tests alone do not establish protocol solvency.
+
+## Stage 3 — Registry, custody and pricing
+- [ ] CollateralRegistry.sol: approved name/symbol/address/network/decimals/feed/haircut/allocation/deposit/mint limits, deposits/redemptions enabled, emergency suspension; role-controlled and timelocked configuration.
+- [ ] CollateralVault.sol: actual received balances, SafeERC20, reentrancy protection, per-asset accounting, authenticated controller withdrawals, emergency restrictions and events. Reject or explicitly support fee-on-transfer/rebasing behavior.
+- [ ] OracleRouter.sol: adapters, positive normalized prices, timestamp/freshness checks, feed-decimal validation, deviation limits, circuit breakers and fail-closed behavior. Do not hardcode collateral to $1.
+- [!] Register genuine USDC/USDT/DAI only after owner supplies verified GYDSchain collateral addresses and authenticity/backing evidence. External-chain assets need secured bridge/custody verification first.
+- [!] Configure live oracle adapters only after verified feed/provider availability is established; Chainlink availability on 198282 is not assumed.
+
+## Stage 4 — Enforced issuance, redemption and accounting
+- [ ] RiskManager.sol: minimum 100% and preferred 110%, exposure/concentration/liquidity checks, timelocked target, emergency issuance/redemption controls.
+- [ ] ReserveAccounting.sol: exact supply/custody/risk-adjusted values, non-duplicated pending claims, reconciliation and accounting events.
+- [ ] MintRedeemController.sol: approved deposit, verify actual receipt, fresh valuation, enforce resulting reserve ratio and mint caps, disclose fees and mint directly to user only after all checks pass.
+- [ ] Redemption: validate balance/allowance, minimum and daily limits, collateral eligibility/liquidity, burn and release atomically; uniquely identified pending claims if necessary, settle only once and account liabilities until payout.
+- [ ] Reject unauthorized mint/withdraw, zero/invalid inputs, stale/invalid/depegged prices, insufficient backing/liquidity, disabled assets, reentrancy, duplicate redemption and pause violations.
+
+## Stage 5 — Existing backend and PostgreSQL integration
+- [ ] Define reviewed migrations in the self-hosted PostgreSQL workflow for gyd_collateral_assets, gyd_reserve_snapshots, gyd_mint_transactions, gyd_redemption_transactions, gyd_collateral_deposits, gyd_collateral_withdrawals, gyd_oracle_observations, gyd_protocol_events and gyd_governance_actions; do not add unnecessary tables/columns.
+- [ ] Extend existing indexer for authoritative chain events, unique event identities, confirmations, block-hash checkpoints, reorg rollback and periodic on-chain reconciliation. Never store private keys.
+- [ ] Adapt authenticated admin APIs and public read APIs for protocol configuration/reserves/history; enforce roles server-side. Database balances are never mint authority.
+
+## Stage 6 — Actual explorer and wallet interfaces
+- [ ] Add /gyd overview, mint, redeem, transaction history and holdings using actual contract reads and wallet-approved transactions; disable operations until verified configuration exists.
+- [ ] Add /gyd/reserves: actual outstanding GYD, reserves, adjusted backing/ratio/target, liquidity, pending claims, composition charts, oracle health, operation status, reconciliation and reserve events with clickable contracts/transactions.
+- [ ] Extend GYD token details: target peg distinguished from actual market price; links to reserves, collateral, redemption, mint/burn history and verified audit/source information only when available.
+- [!] Full holders/circulating supply/history depend on complete event indexing; actual price/charts depend on a reliable trading-data source. Never fabricate missing figures.
+- [ ] Browser-check desktop/mobile wallet approval, mint/redeem confirmations, failures, unavailable data, navigation and admin access without changing existing wallet/network behavior.
+
+## Stage 7 — Governance and independent security validation
+- [ ] Integrate AccessControl, SafeERC20, ReentrancyGuard, Pausable, checks-effects-interactions and input validation across protocol contracts.
+- [ ] Configure separated default admin/controller/collateral/oracle/pauser/read-only roles, timelock and recommended 3-of-5 multisignature. No individual key can mint without checks or withdraw all collateral.
+- [ ] Execute local contract tests for deployment, registration, multiple collateral deposits, pricing, mint/redeem/burn, reconciliation, suspension, unauthorized access, depegging, stale feeds, reserve insufficiency, emergency pause, governance/key compromise and supply invariants.
+- [ ] Add fuzz/invariant sequences for custody/supply/pending claims and migration tests if upgrades are chosen.
+- [!] Independent security audit and legal/custody arrangements require qualified external parties; no audit or reserve attestation is claimed.
+
+## Stage 8 — Deployment and documentation
+- [ ] Add deploy.ts, configure.ts, verify.ts and initialize-reserves.ts with local/staging defaults, chain validation, explicit authorization gates and no automatic Mainnet deployment.
+- [ ] Manifest: names/addresses/deployment tx/block/compiler/source verification/constructor configuration/network/chain ID; use RPC_URL, CHAIN_ID, DEPLOYER_PRIVATE_KEY, MULTISIG_ADDRESS, TIMELOCK_ADDRESS, EXPLORER_API_URL, ORACLE_CONFIGURATION privately where appropriate. No secrets in browser variables.
+- [ ] Add docs/gyd/COLLATERAL_POLICY.md, REDEMPTION_POLICY.md, SECURITY.md, DEPLOYMENT.md and ORACLE_INTEGRATION.md; extend architecture/accounting docs with final functions, events, roles and administrative procedures.
+- [!] Local-to-staging rollout requires working RPC, configured contracts/collateral/oracles and governance addresses. Production host access and approved wallet signatures are not available here.
+- [!] Mainnet/public issuance stays prohibited until explicit human approval, verified collateral, operational oracles/redemption, tested reserves, multisignature, independent audit and legal/custody readiness.
+- [ ] Final delivery report: inspected architecture; created/modified files; contracts/APIs/migrations/pages/wallet/oracle/collateral status; exact test results; security findings; readiness/dependencies; classify every feature as COMPLETED AND TESTED, IMPLEMENTED BUT NOT TESTED, BLOCKED BY EXTERNAL DEPENDENCY or NOT YET IMPLEMENTED.

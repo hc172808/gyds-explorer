@@ -9,3 +9,6 @@
 - Store wallet-facing public RPC URLs per network in the existing system settings table, separate from private node upstreams; all wallet import paths read these settings to avoid stale or localhost imports.
 - Keep token details RPC reads in a shared tokenDetails module with chain validation, integer amounts and optional metadata; never infer market or holder analytics from incomplete recent logs.
 - Reserve /tokens/:contractAddress for asset details and /token-balances/:address for wallet balance lookups so token and wallet addresses cannot be confused.
+
+- Keep the collateral-backed GYD protocol isolated under contracts/gyd; use six-decimal GYD and USD-18 integer reserve math so existing token deployments and native GYDS remain unchanged.
+- Use OpenZeppelin primitives and an immutable contract-only GYD minter; administrators must not gain token minting authority, and protocol rollout stays local until controller enforcement and independent review exist.
