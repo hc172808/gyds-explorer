@@ -11,6 +11,7 @@ import {
   getEthereumProviderForAccount,
   getRpcUrls,
   getWalletError,
+  GYD_TOKEN,
   switchToGydsNetwork,
   type WalletTokenAsset,
 } from "@/lib/wallet";
@@ -54,10 +55,10 @@ interface PoolSnapshot {
   userShares: bigint;
 }
 
-const NATIVE_GYDS: DexToken = {
+const NATIVE_TGYDS: DexToken = {
   address: "NATIVE",
-  name: "Native GYDS",
-  symbol: "GYDS",
+  name: "Native TGYDS",
+  symbol: "TGYDS",
   decimals: 18,
 };
 
@@ -122,8 +123,13 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
   const [wrapping, setWrapping] = useState(false);
   const [walletImporting, setWalletImporting] = useState("");
 
-  const tokenChoices = useMemo(() => [NATIVE_GYDS, ...tokens], [tokens]);
-  const erc20Choices = tokens;
+  const testnetTokens = useMemo(() => tokens.filter((token) => {
+    const symbol = token.symbol.trim().toUpperCase();
+    const isMainnetGydAddress = GYD_TOKEN.address && token.address.toLowerCase() === GYD_TOKEN.address.toLowerCase();
+    return symbol !== "GYD" && symbol !== "GYDS" && !isMainnetGydAddress;
+  }), [tokens]);
+  const tokenChoices = useMemo(() => [NATIVE_TGYDS, ...testnetTokens], [testnetTokens]);
+  const erc20Choices = testnetTokens;
   const fromToken = tokenChoices.find((token) => token.address === fromAddress) || null;
   const toToken = tokenChoices.find((token) => token.address === toAddress) || null;
   const tokenA = erc20Choices.find((token) => token.address === tokenAAddress) || null;
@@ -178,8 +184,8 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
         const withoutOldWrapped = previous.filter((token) => !token.isWrappedNative);
         return [{
           address: String(wrappedAddress),
-          name: "Wrapped GYDS",
-          symbol: "WGYDS",
+          name: "Wrapped TGYDS",
+          symbol: "WTGYDS",
           decimals: 18,
           isWrappedNative: true,
         }, ...withoutOldWrapped.filter((token) => token.address.toLowerCase() !== String(wrappedAddress).toLowerCase())];
@@ -201,8 +207,10 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
   useEffect(() => {
     if (!tokenAAddress && erc20Choices.length > 0) setTokenAAddress(erc20Choices[0].address);
     if (!tokenBAddress && erc20Choices.length > 1) setTokenBAddress(erc20Choices[1].address);
-    if (!toAddress && tokens.length > 0) setToAddress(tokens[0].address);
-  }, [erc20Choices, tokenAAddress, tokenBAddress, toAddress, tokens]);
+    if ((!toAddress || !erc20Choices.some((token) => token.address === toAddress)) && erc20Choices.length > 0) {
+      setToAddress(erc20Choices[0].address);
+    }
+  }, [erc20Choices, tokenAAddress, tokenBAddress, toAddress]);
 
   const connectWallet = async () => {
     const provider = getEthereumProvider();
@@ -277,6 +285,10 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
         contract.symbol(),
         contract.decimals(),
       ]);
+      const normalizedSymbol = String(symbol).trim().toUpperCase();
+      if (normalizedSymbol === "GYD" || normalizedSymbol === "GYDS") {
+        throw new Error("GYD and GYDS are Mainnet symbols. Use TGYD and TGYDS on Testnet.");
+      }
       const token: DexToken = {
         address: newTokenAddress.trim(),
         name: String(name),
@@ -562,7 +574,7 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
       const tx = unwrap ? await wrapped.withdraw(amount) : await wrapped.deposit({ value: amount });
       setTxHash(tx.hash);
       await tx.wait();
-      toast.success(unwrap ? "WGYDS unwrapped to native GYDS" : "GYDS wrapped as WGYDS", { description: tx.hash });
+      toast.success(unwrap ? "WTGYDS unwrapped to native TGYDS" : "TGYDS wrapped as WTGYDS", { description: tx.hash });
       setWrappingAmount("");
     } catch (error) {
       toast.error("Could not wrap or unwrap GYDS", { description: errorText(error) });
@@ -585,18 +597,21 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
   );
 
   if (networkType !== "testnet") {
+    const isMainnet = networkType === "mainnet";
     return (
       <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
         <header>
-          <h1 className="text-3xl font-bold">GYDS Testnet Swap</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Experimental constant-product exchange · chain 198281 only</p>
+          <h1 className="text-3xl font-bold">{isMainnet ? "GYDS Mainnet Swap" : "Custom Network Swap"}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{isMainnet ? "Mainnet asset trading" : "Swap availability depends on the selected network."}</p>
         </header>
-        <section role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-5">
-          <h2 className="font-semibold">Testnet only</h2>
+        <section role="status" className="rounded-xl border border-border bg-card p-5">
+          <h2 className="font-semibold">{isMainnet ? "Mainnet swaps are not configured" : "Swaps are unavailable on this network"}</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            This DEX and its token addresses are only available on GYDS Testnet. Your Mainnet coins and tokens stay on Mainnet and are not accessible from this page.
+            {isMainnet
+              ? "A verified Mainnet DEX/router has not been configured. Swap transactions and token approvals are disabled, so your Mainnet funds cannot be used here."
+              : "Choose GYDS Mainnet or GYDS Testnet to use the configured swap network."}
           </p>
-          <Button className="mt-4" onClick={() => setNetworkType("testnet")}>Switch to Testnet</Button>
+          {!isMainnet && <Button className="mt-4" onClick={() => setNetworkType("testnet")}>Switch to Testnet</Button>}
         </section>
       </main>
     );
@@ -606,7 +621,7 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
     <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">{adminMode ? "Testnet DEX & GYD administration" : "GYDS Testnet Swap"}</h1>
+          <h1 className="text-3xl font-bold">{adminMode ? "Testnet DEX & TGYD administration" : "GYDS Testnet Swap"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">Experimental constant-product exchange · chain 198281 only</p>
         </div>
         <Button onClick={connectWallet} disabled={connecting} className="gap-2">
@@ -624,12 +639,6 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
           </p>
         </div>
       </div>
-
-      {networkType !== "testnet" && (
-        <p className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
-          Swap actions are testnet-only and switch your wallet to chain 198281. This page cannot use Mainnet funds.
-        </p>
-      )}
 
       {adminMode && <details className="rounded-2xl border border-border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">Advanced testnet setup</summary>
@@ -656,7 +665,7 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
         {dexAddress && dexReady && (
           <div className="mt-3 space-y-1 text-xs text-muted-foreground">
             <p>DEX: <code className="break-all">{dexAddress}</code></p>
-            <p>Wrapped native GYDS: <code className="break-all">{wrappedNative}</code></p>
+            <p>Wrapped native TGYDS: <code className="break-all">{wrappedNative}</code></p>
           </div>
         )}
         {dexError && <p role="alert" className="mt-3 text-sm text-destructive">{dexError}</p>}
@@ -677,9 +686,9 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
             {addingToken ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Add token
           </Button>
         </div>
-        {tokens.length > 0 ? (
+        {testnetTokens.length > 0 ? (
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {tokens.map((token) => (
+            {testnetTokens.map((token) => (
               <div key={token.address} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/20 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{token.name} ({token.symbol})</p>
@@ -696,7 +705,7 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-muted-foreground">Load the DEX to add WGYDS, then add other testnet ERC-20 contract addresses.</p>
+          <p className="mt-3 text-sm text-muted-foreground">Load the DEX to add WTGYDS, then add other testnet ERC-20 contract addresses.</p>
         )}
       </section>
         </div>
@@ -738,8 +747,8 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
             {swapping ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownUp className="h-4 w-4" />}
             {swapping ? "Swapping…" : "Swap on GYDS Testnet"}
           </Button>
-          {fromToken?.address === "NATIVE" && <p className="text-xs text-muted-foreground">Native GYDS swaps use the DEX’s WGYDS wrapper pool.</p>}
-          {toToken?.address === "NATIVE" && <p className="text-xs text-muted-foreground">Output WGYDS is unwrapped and sent to your wallet as native GYDS.</p>}
+          {fromToken?.address === "NATIVE" && <p className="text-xs text-muted-foreground">Native TGYDS swaps use the DEX’s WTGYDS wrapper pool.</p>}
+          {toToken?.address === "NATIVE" && <p className="text-xs text-muted-foreground">Output WTGYDS is unwrapped and sent to your wallet as native TGYDS.</p>}
         </div>
       </section>}
 
@@ -764,18 +773,18 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
         <section className="rounded-2xl border border-border bg-card p-5">
           <div className="mb-3 flex items-center gap-2">
             <Wallet className="h-4 w-4 text-primary" />
-            <h2 className="font-semibold">Wrap or unwrap native GYDS</h2>
+            <h2 className="font-semibold">Wrap or unwrap native TGYDS</h2>
           </div>
-          <p className="mb-3 text-xs text-muted-foreground">WGYDS is the ERC-20 representation used for liquidity pools. 1 WGYDS is backed by 1 native GYDS on this testnet contract.</p>
+          <p className="mb-3 text-xs text-muted-foreground">WTGYDS is the ERC-20 representation used for liquidity pools. 1 WTGYDS is backed by 1 native TGYDS on this testnet contract.</p>
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Input type="number" min="0" step="any" value={wrappingAmount} onChange={(event) => setWrappingAmount(event.target.value)} placeholder="Amount of GYDS" />
-            <Button variant="outline" disabled={wrapping} onClick={() => void wrapNative(false)}>{wrapping ? "Working…" : "Wrap GYDS"}</Button>
-            <Button variant="outline" disabled={wrapping} onClick={() => void wrapNative(true)}>{wrapping ? "Working…" : "Unwrap WGYDS"}</Button>
+            <Input type="number" min="0" step="any" value={wrappingAmount} onChange={(event) => setWrappingAmount(event.target.value)} placeholder="Amount of TGYDS" />
+            <Button variant="outline" disabled={wrapping} onClick={() => void wrapNative(false)}>{wrapping ? "Working…" : "Wrap TGYDS"}</Button>
+            <Button variant="outline" disabled={wrapping} onClick={() => void wrapNative(true)}>{wrapping ? "Working…" : "Unwrap WTGYDS"}</Button>
             <Button variant="ghost" disabled={Boolean(walletImporting)} onClick={() => {
               const wrapped = tokens.find((token) => token.isWrappedNative);
               if (wrapped) void importTestnetToken(wrapped);
             }} className="gap-1.5">
-              <Wallet className="h-3.5 w-3.5" /> Add WGYDS to wallet
+              <Wallet className="h-3.5 w-3.5" /> Add WTGYDS to wallet
             </Button>
           </div>
         </section>
@@ -790,7 +799,7 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
           </div>
         </div>
         {erc20Choices.length < 2 ? (
-          <p className="text-sm text-muted-foreground">Add at least two testnet ERC-20 tokens, including WGYDS if creating a GYDS pool.</p>
+          <p className="text-sm text-muted-foreground">Add at least two testnet ERC-20 tokens, including WTGYDS if creating a Testnet native-coin pool.</p>
         ) : (
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">

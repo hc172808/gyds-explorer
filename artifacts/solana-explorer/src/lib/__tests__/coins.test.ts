@@ -3,6 +3,10 @@ import { formatUnits, parseUnits } from "ethers";
 import {
   GYDS_COIN,
   GYD_COIN,
+  TGYDS_COIN,
+  TGYD_COIN,
+  getNativeCoinForNetwork,
+  getTokenCoinForNetwork,
   formatUnitsRaw,
   formatCoinAmount,
   parseCoinAmount,
@@ -16,6 +20,15 @@ describe("coin decimals config", () => {
   it("GYDS uses 18 decimals and GYD uses 6", () => {
     expect(GYDS_COIN.decimals).toBe(18);
     expect(GYD_COIN.decimals).toBe(6);
+  });
+});
+
+describe("network-specific coin metadata", () => {
+  it("uses GYDS/GYD on Mainnet and TGYDS/TGYD on Testnet", () => {
+    expect(getNativeCoinForNetwork("mainnet").symbol).toBe("GYDS");
+    expect(getTokenCoinForNetwork("mainnet")?.symbol).toBe("GYD");
+    expect(getNativeCoinForNetwork("testnet")).toEqual(TGYDS_COIN);
+    expect(getTokenCoinForNetwork("testnet")).toEqual(TGYD_COIN);
   });
 });
 
