@@ -17,6 +17,7 @@ import {
 } from "@/lib/wallet";
 import { getStoredSession, isPrivilegedSession } from "@/lib/session";
 import DEX_ARTIFACT from "@/lib/gyds-dex-testnet-artifact.json";
+import MainnetSwap from "@/components/MainnetSwap";
 import { toast } from "sonner";
 
 const DEX_ADDRESS_KEY = "gyds_testnet_dex_address";
@@ -596,22 +597,15 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
     </select>
   );
 
+  if (networkType === "mainnet") return <MainnetSwap />;
   if (networkType !== "testnet") {
-    const isMainnet = networkType === "mainnet";
     return (
       <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
-        <header>
-          <h1 className="text-3xl font-bold">{isMainnet ? "GYDS Mainnet Swap" : "Custom Network Swap"}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{isMainnet ? "Mainnet asset trading" : "Swap availability depends on the selected network."}</p>
-        </header>
+        <header><h1 className="text-3xl font-bold">Custom Network Swap</h1><p className="mt-1 text-sm text-muted-foreground">Swap availability depends on the selected network.</p></header>
         <section role="status" className="rounded-xl border border-border bg-card p-5">
-          <h2 className="font-semibold">{isMainnet ? "Mainnet swaps are not configured" : "Swaps are unavailable on this network"}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {isMainnet
-              ? "A verified Mainnet DEX/router has not been configured. Swap transactions and token approvals are disabled, so your Mainnet funds cannot be used here."
-              : "Choose GYDS Mainnet or GYDS Testnet to use the configured swap network."}
-          </p>
-          {!isMainnet && <Button className="mt-4" onClick={() => setNetworkType("testnet")}>Switch to Testnet</Button>}
+          <h2 className="font-semibold">Swaps are unavailable on this network</h2>
+          <p className="mt-2 text-sm text-muted-foreground">Choose GYDS Mainnet or GYDS Testnet to use a configured swap network.</p>
+          <Button className="mt-4" onClick={() => setNetworkType("testnet")}>Switch to Testnet</Button>
         </section>
       </main>
     );

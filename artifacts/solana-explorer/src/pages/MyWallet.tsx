@@ -3,6 +3,8 @@ import { BrowserProvider, Contract, JsonRpcProvider, formatUnits, parseUnits } f
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpFromLine, Coins, Copy, ExternalLink, Loader2, RefreshCw, Send, Wallet, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
+import useSWR from "swr";
+import { fetchTestnetFaucetConfig } from "@/lib/dexSettingsApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNetwork } from "@/contexts/NetworkContext";
@@ -85,6 +87,8 @@ export default function MyWallet() {
   const { network, networkType, customRpcUrl } = useNetwork();
   const testnetRpcUrl = proxyRpcUrl(undefined, "testnet");
   const testnetNativeCoin = getNativeCoinForNetwork("testnet");
+  const { data: faucetSettings } = useSWR(networkType === "testnet" ? "testnet-faucet-amount" : null, fetchTestnetFaucetConfig);
+  const faucetNativeAmount = faucetSettings?.nativeAmount ?? "100";
   const isEmbedded = (() => {
     try {
       return window.self !== window.top;
@@ -250,10 +254,10 @@ export default function MyWallet() {
         });
       } else if (result.warning?.toLowerCase().includes("transaction failed")) {
         toast.error("Partial Testnet claim", {
-          description: `${result.nativeAmount ?? "100"} ${result.nativeSymbol ?? "TGYDS"} was sent. ${result.warning}`,
+          description: `${result.nativeAmount ?? faucetNativeAmount} ${result.nativeSymbol ?? "TGYDS"} was sent. ${result.warning}`,
         });
       } else {
-        toast.success(`${result.nativeAmount ?? "100"} ${result.nativeSymbol ?? "TGYDS"} sent`, {
+        toast.success(`${result.nativeAmount ?? faucetNativeAmount} ${result.nativeSymbol ?? "TGYDS"} sent`, {
           description: `${result.warning ?? "Testnet gas funds were sent."}\nTransaction: ${result.nativeTransactionHash}`,
         });
       }
@@ -591,7 +595,7 @@ export default function MyWallet() {
                   <div>
                     <h2 className="text-sm font-semibold">Testnet daily faucet</h2>
                     <p className="mt-1 max-w-xl text-xs text-muted-foreground">
-                      Claim 100 native TGYDS for gas once per wallet every 24 hours. After the Testnet TGYD token is deployed and configured, claims include 100 TGYD too.
+                      Claim {faucetNativeAmount} native TGYDS for gas once per wallet every 24 hours. After the Testnet TGYD token is deployed and configured, claims include the contract-defined TGYD amount.
                       These are isolated Testnet assets with no real-world value.
                     </p>
                   </div>

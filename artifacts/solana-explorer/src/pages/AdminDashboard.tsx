@@ -48,6 +48,7 @@ import { getNativeCoinForNetwork } from "@/lib/coins";
 import { getEthereumProviderForAccount, switchToGydsNetwork } from "@/lib/wallet";
 import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@/lib/networkConfig";
 import Swap from "./Swap";
+import MainnetDexSettings from "@/components/MainnetDexSettings";
 
 const API_BASE = API_BASE_URL;
 
@@ -1925,7 +1926,7 @@ const AdminDashboard = () => {
         {activeTab === "nodes"   && <NodesTab />}
         {activeTab === "coins"   && <CoinSettingsTab />}
         {activeTab === "tokens"  && <TokensTab />}
-        {activeTab === "dex"     && <Swap adminMode />}
+        {activeTab === "dex"     && <><MainnetDexSettings /><Swap adminMode /></>}
         {activeTab === "updates" && <AutoUpdateSettingsTab />}
         {activeTab === "wallets" && <AdminWalletsTab />}
       </motion.div>
