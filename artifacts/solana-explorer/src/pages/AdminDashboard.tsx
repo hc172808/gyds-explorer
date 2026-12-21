@@ -52,6 +52,7 @@ import Swap from "./Swap";
 import MainnetDexSettings from "@/components/MainnetDexSettings";
 import CoinGeckoMarketSettings from "@/components/CoinGeckoMarketSettings";
 import GydCollateralDraftSettings from "@/components/GydCollateralDraftSettings";
+import GydReserveMonitor from "@/components/GydReserveMonitor";
 import { fetchMainnetDexConfig, saveMainnetDexConfig } from "@/lib/dexSettingsApi";
 
 const API_BASE = API_BASE_URL;
@@ -2017,7 +2018,7 @@ const AdminDashboard = () => {
         {activeTab === "coins"   && <CoinSettingsTab />}
         {activeTab === "tokens"  && <TokensTab />}
         {activeTab === "dex"     && <><MainnetDexSettings /><Swap adminMode /></>}
-        {activeTab === "gyd"     && <GydCollateralDraftSettings />}
+        {activeTab === "gyd"     && <div className="flex flex-col gap-5"><GydCollateralDraftSettings /><GydReserveMonitor /></div>}
         {activeTab === "markets" && <CoinGeckoMarketSettings />}
         {activeTab === "updates" && <AutoUpdateSettingsTab />}
         {activeTab === "wallets" && <AdminWalletsTab />}

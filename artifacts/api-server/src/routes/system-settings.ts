@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { Interface, isAddress, parseUnits, type InterfaceAbi } from "ethers";
+import { formatUnits, Interface, isAddress, parseUnits, type InterfaceAbi } from "ethers";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { systemSettingsTable } from "@workspace/db/schema";
@@ -411,6 +411,229 @@ router.put("/gyd-collateral-draft", requireAdmin, async (req: AdminRequest, res)
   } catch (err) {
     req.log.error({ err }, "Save GYD collateral draft error");
     res.status(500).json({ error: "Could not save GYD collateral draft." });
+  }
+});
+
+const GYD_ETHEREUM_RESERVE_KEY = "gyd_ethereum_reserve_wallets";
+const ETHEREUM_MAINNET_CHAIN_ID = 1;
+const ETHEREUM_USDT_ADDRESS = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
+const ETHEREUM_USDT_DECIMALS = 6;
+const MAX_GYD_RESERVE_WALLETS = 20;
+const GYD_USDT_INTERFACE = new Interface([
+  "function balanceOf(address account) view returns (uint256)",
+  "function decimals() view returns (uint8)",
+]);
+let ethereumReserveRpcRequestId = 0;
+
+interface GydEthereumReserveWallet {
+  address: string;
+  balance: string | null;
+}
+
+interface EthereumRpcPayload {
+  id?: number;
+  result?: unknown;
+  error?: { message?: string };
+}
+
+function validateGydReserveWallets(value: unknown): { wallets?: string[]; error?: string } {
+  if (!Array.isArray(value) || value.length > MAX_GYD_RESERVE_WALLETS) {
+    return { error: `Enter no more than ${MAX_GYD_RESERVE_WALLETS} Ethereum wallet addresses.` };
+  }
+  const wallets: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (typeof raw !== "string" || !isAddress(raw.trim())) {
+      return { error: "Every reserve wallet must be a valid Ethereum address." };
+    }
+    const address = raw.trim().toLowerCase();
+    if (seen.has(address)) return { error: "Reserve wallet addresses must be unique." };
+    seen.add(address);
+    wallets.push(address);
+  }
+  return { wallets };
+}
+
+async function ethereumReserveRpc(url: string, method: string, params: unknown[]): Promise<unknown> {
+  const id = ++ethereumReserveRpcRequestId;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!response.ok) throw new Error("Ethereum RPC returned a non-success status.");
+  const payload = await response.json() as EthereumRpcPayload;
+  if (payload.id !== id || payload.error || !Object.hasOwn(payload, "result")) {
+    throw new Error("Ethereum RPC returned an invalid JSON-RPC response.");
+  }
+  return payload.result;
+}
+
+function decodeRpcUint(value: unknown): bigint {
+  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) {
+    throw new Error("Ethereum RPC returned an invalid integer result.");
+  }
+  return BigInt(value);
+}
+
+async function observeEthereumUsdt(walletAddresses: string[], rpcUrl: string) {
+  const chainId = decodeRpcUint(await ethereumReserveRpc(rpcUrl, "eth_chainId", []));
+  if (chainId !== BigInt(ETHEREUM_MAINNET_CHAIN_ID)) throw new Error("Configured RPC is not Ethereum mainnet.");
+
+  const blockValue = await ethereumReserveRpc(rpcUrl, "eth_getBlockByNumber", ["finalized", false]);
+  if (!blockValue || typeof blockValue !== "object") throw new Error("Finalized Ethereum block is unavailable.");
+  const block = blockValue as Record<string, unknown>;
+  if (typeof block.number !== "string" || typeof block.hash !== "string" || typeof block.timestamp !== "string"
+    || !/^0x[0-9a-fA-F]{64}$/.test(block.hash)) {
+    throw new Error("Ethereum RPC returned an invalid finalized block.");
+  }
+
+  const blockNumber = decodeRpcUint(block.number);
+  const blockTimestamp = decodeRpcUint(block.timestamp);
+  if (blockNumber > BigInt(Number.MAX_SAFE_INTEGER) || blockTimestamp > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Finalized Ethereum block metadata is out of range.");
+  }
+  const blockTag = `0x${blockNumber.toString(16)}`;
+  const code = await ethereumReserveRpc(rpcUrl, "eth_getCode", [ETHEREUM_USDT_ADDRESS, blockTag]);
+  if (typeof code !== "string" || !/^0x[0-9a-fA-F]*$/.test(code) || code === "0x") {
+    throw new Error("Official Ethereum USDT contract code is unavailable at the finalized block.");
+  }
+
+  const decimalsData = await ethereumReserveRpc(rpcUrl, "eth_call", [
+    { to: ETHEREUM_USDT_ADDRESS, data: GYD_USDT_INTERFACE.encodeFunctionData("decimals") }, blockTag,
+  ]);
+  if (typeof decimalsData !== "string" || Number(GYD_USDT_INTERFACE.decodeFunctionResult("decimals", decimalsData)[0]) !== ETHEREUM_USDT_DECIMALS) {
+    throw new Error("Ethereum USDT decimals did not match the expected six decimals.");
+  }
+
+  const rawBalances = await Promise.all(walletAddresses.map(async (address) => {
+    const result = await ethereumReserveRpc(rpcUrl, "eth_call", [
+      { to: ETHEREUM_USDT_ADDRESS, data: GYD_USDT_INTERFACE.encodeFunctionData("balanceOf", [address]) }, blockTag,
+    ]);
+    if (typeof result !== "string") throw new Error("Ethereum RPC returned an invalid token balance.");
+    const [balance] = GYD_USDT_INTERFACE.decodeFunctionResult("balanceOf", result);
+    return { address, rawBalance: balance as bigint };
+  }));
+  const wallets: GydEthereumReserveWallet[] = rawBalances.map(({ address, rawBalance }) => ({
+    address,
+    balance: formatUnits(rawBalance, ETHEREUM_USDT_DECIMALS),
+  }));
+  const total = rawBalances.reduce((sum, wallet) => sum + wallet.rawBalance, 0n);
+
+  return {
+    wallets,
+    totalBalance: formatUnits(total, ETHEREUM_USDT_DECIMALS),
+    finalizedBlock: {
+      number: Number(blockNumber),
+      hash: block.hash,
+      timestamp: new Date(Number(blockTimestamp) * 1000).toISOString(),
+    },
+    observedAt: new Date().toISOString(),
+  };
+}
+
+function makeGydEthereumReserveResponse(
+  wallets: string[],
+  updatedAt: Date | null,
+  status: "not-configured" | "awaiting-rpc" | "available" | "unavailable",
+  notice: string | null,
+  observation?: Awaited<ReturnType<typeof observeEthereumUsdt>>,
+) {
+  return {
+    status,
+    chainId: ETHEREUM_MAINNET_CHAIN_ID as 1,
+    tokenAddress: ETHEREUM_USDT_ADDRESS,
+    tokenDecimals: ETHEREUM_USDT_DECIMALS as 6,
+    wallets: observation?.wallets ?? wallets.map((address) => ({ address, balance: null })),
+    totalBalance: observation?.totalBalance ?? null,
+    finalizedBlock: observation?.finalizedBlock ?? null,
+    observedAt: observation?.observedAt ?? null,
+    updatedAt: updatedAt?.toISOString() ?? null,
+    notice,
+  };
+}
+
+router.get("/gyd-ethereum-reserve", requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const [setting] = await db.select({ value: systemSettingsTable.value, updatedAt: systemSettingsTable.updatedAt })
+      .from(systemSettingsTable).where(eq(systemSettingsTable.key, GYD_ETHEREUM_RESERVE_KEY)).limit(1);
+    const parsed = setting ? JSON.parse(setting.value) : [];
+    const validated = validateGydReserveWallets(parsed);
+    if (!validated.wallets) throw new Error("Stored Ethereum reserve wallet list is invalid.");
+    const { wallets } = validated;
+    res.setHeader("Cache-Control", "no-store");
+
+    if (wallets.length === 0) {
+      res.json(makeGydEthereumReserveResponse(wallets, setting?.updatedAt ?? null, "not-configured", null));
+      return;
+    }
+
+    const configuredUrl = process.env.GYD_ETHEREUM_RPC_URL?.trim();
+    if (!configuredUrl) {
+      res.json(makeGydEthereumReserveResponse(
+        wallets,
+        setting?.updatedAt ?? null,
+        "awaiting-rpc",
+        "GYD_ETHEREUM_RPC_URL is not configured. No GYDSChain RPC or public fallback is used.",
+      ));
+      return;
+    }
+
+    let rpcUrl: string;
+    try {
+      [rpcUrl] = validateWalletRpcUrls([configuredUrl]);
+    } catch {
+      res.json(makeGydEthereumReserveResponse(
+        wallets,
+        setting?.updatedAt ?? null,
+        "unavailable",
+        "The server Ethereum RPC endpoint is invalid; use a public HTTPS Ethereum mainnet endpoint.",
+      ));
+      return;
+    }
+
+    try {
+      const observation = await observeEthereumUsdt(wallets, rpcUrl);
+      res.json(makeGydEthereumReserveResponse(wallets, setting?.updatedAt ?? null, "available", null, observation));
+    } catch {
+      req.log.warn("Ethereum reserve observation unavailable; provider details withheld.");
+      res.json(makeGydEthereumReserveResponse(
+        wallets,
+        setting?.updatedAt ?? null,
+        "unavailable",
+        "Finalized Ethereum state could not be verified. No latest-block or alternate-network fallback is used.",
+      ));
+    }
+  } catch (err) {
+    req.log.error({ err }, "Read GYD Ethereum reserve monitor error");
+    res.status(500).json({ error: "Could not load Ethereum reserve monitor settings." });
+  }
+});
+
+router.put("/gyd-ethereum-reserve", requireAdmin, async (req: AdminRequest, res): Promise<void> => {
+  if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)
+    || Object.keys(req.body).some((key) => key !== "wallets")) {
+    res.status(400).json({ error: "Only the reserve wallet list may be saved." });
+    return;
+  }
+  const result = validateGydReserveWallets(req.body.wallets);
+  if (!result.wallets) {
+    res.status(400).json({ error: result.error || "Invalid Ethereum reserve wallet list." });
+    return;
+  }
+  try {
+    const now = new Date();
+    const value = JSON.stringify(result.wallets);
+    await db.insert(systemSettingsTable)
+      .values({ key: GYD_ETHEREUM_RESERVE_KEY, value, updatedAt: now, updatedBy: req.admin!.walletAddress })
+      .onConflictDoUpdate({ target: systemSettingsTable.key, set: { value, updatedAt: now, updatedBy: req.admin!.walletAddress } });
+    req.log.info({ count: result.wallets.length, by: req.admin!.walletAddress }, "GYD Ethereum reserve wallet list updated");
+    res.setHeader("Cache-Control", "no-store");
+    res.json(makeGydEthereumReserveResponse(result.wallets, now, result.wallets.length ? "awaiting-rpc" : "not-configured", null));
+  } catch (err) {
+    req.log.error({ err }, "Save GYD Ethereum reserve wallet list error");
+    res.status(500).json({ error: "Could not save Ethereum reserve wallet list." });
   }
 });
 
