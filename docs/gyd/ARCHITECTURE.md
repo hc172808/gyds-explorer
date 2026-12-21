@@ -25,7 +25,9 @@ Emergency pauser -> halt; Timelock -> recovery
 
 `CollateralRegistry` now records same-chain token/feed addresses, approved name/symbol, decimals, haircut, allocation share, per-asset deposit/mint caps, and operation flags. Registration starts disabled; configuration roles are assigned to a configured nonzero-delay timelock, while a separate emergency pauser can suspend immediately and only the timelock can resume. The registry validates code presence and the local chain ID, but it does not authenticate asset/feed integrity, enforce aggregate allocation usage, prove custody, or provide a live price. Configure only genuine assets and a real OpenZeppelin TimelockController after independent verification. External-chain collateral remains unsupported absent secured bridge/custody proofs.
 
-Vault, oracle router, controller, risk manager, accounting, protocol indexing and GYD pages remain pending. Do not connect the existing unrestricted token-deployment mint flow to the new protocol.
+`CollateralVault` now pulls user-approved deposits through the controller and checks exact token balance deltas, tracks accounted amounts per token, and permits only the immutable controller to release registry-approved collateral. It uses SafeERC20, reentrancy protection, emergency pause/resume controls and operation-id replay protection. Fee-on-transfer and rebasing behavior is rejected; donations are not automatically attributed, and surplus reconciliation is controller-only while paused. This is custody accounting only: the vault does not determine reserve value or authorize GYD minting without a controller enforcing all protocol checks.
+
+Oracle router, controller, risk manager, reserve accounting, protocol indexing and GYD pages remain pending. Do not connect the existing unrestricted token-deployment mint flow to the new protocol.
 
 ## Security boundaries
 

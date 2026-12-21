@@ -17,7 +17,7 @@ Pending GYD not yet burned stays in outstanding supply and is NOT added again as
 
 ## Integration requirements
 
-Aggregate each registered asset once; reject pending, unverified, duplicated, restricted or unavailable balances. Enforce asset allocation/deposit/mint limits, oracle freshness/deviation, available redemption liquidity and post-release backing in the controller. A quote does not authorize minting or guarantee immediate redemption.
+Aggregate each registered asset once using `CollateralVault.accountedBalance`, not raw wallet balances; reject pending, unverified, duplicated, restricted or unavailable balances. The vault accepts only exact-transfer, non-rebasing ERC-20s, blocks operations when actual and accounted balances differ, and requires paused controller reconciliation for unsolicited surplus. Enforce asset allocation/deposit/mint limits, oracle freshness/deviation, available redemption liquidity and post-release backing in the controller. A quote does not authorize minting or guarantee immediate redemption.
 
 The event indexer must store chain ID, contract, block hash/number, transaction hash and log index; enforce unique event identity; wait configured confirmations; roll back orphaned blocks; reconcile supply, custody and liabilities against chain state periodically. Cached database balances are never transaction authority.
 
