@@ -118,3 +118,30 @@ test('deterministic arithmetic fuzz: capacity stays backed and below 110% target
   assert.equal(capacity,expected>supply?expected-supply:0n);
  }
 });
+
+test('deterministic transaction sequences preserve total supply across mint, transfer and allowance burn',async()=>{
+ const wallets=[governance,user,pauser];
+ const addresses=await Promise.all(wallets.map(wallet=>wallet.getAddress()));
+ let seed=198281n;
+ for(let i=0;i<120;i++){
+  seed=(seed*1103515245n+12345n)%2147483648n;
+  const fromIndex=Number(seed%3n);
+  const toIndex=Number((seed/3n)%3n);
+  const from=wallets[fromIndex];
+  const amount=seed%1000n+1n;
+  if(i%3===0){
+   await sent(controller.mint(token.target,addresses[toIndex],amount));
+  }else if(i%3===1){
+   const balance=await token.balanceOf(addresses[fromIndex]);
+   if(balance>=amount) await sent(token.connect(from).transfer(addresses[toIndex],amount));
+  }else{
+   const balance=await token.balanceOf(addresses[fromIndex]);
+   if(balance>=amount){
+    await sent(token.connect(from).approve(controller.target,amount));
+    await sent(controller.burn(token.target,addresses[fromIndex],amount));
+   }
+  }
+  const balances=await Promise.all(addresses.map(address=>token.balanceOf(address)));
+  assert.equal(balances.reduce((total,balance)=>total+balance,0n),await token.totalSupply(),`supply invariant after operation ${i}`);
+ }
+});

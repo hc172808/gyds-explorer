@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { localTokenStorageKey, NETWORK_CHAIN_IDS, type SelectedNetworkConfig } from "../networkConfig";
+import { isValidHttpRpcUrl, localTokenStorageKey, NETWORK_CHAIN_IDS, type SelectedNetworkConfig } from "../networkConfig";
+
+describe("custom RPC URL validation", () => {
+  it("allows only absolute HTTP and HTTPS endpoints", () => {
+    expect(isValidHttpRpcUrl("https://rpc.example")).toBe(true);
+    expect(isValidHttpRpcUrl("http://localhost:8545")).toBe(true);
+    expect(isValidHttpRpcUrl("  https://rpc.example  ")).toBe(true);
+    expect(isValidHttpRpcUrl("ws://rpc.example")).toBe(false);
+    expect(isValidHttpRpcUrl("javascript:alert(1)")).toBe(false);
+    expect(isValidHttpRpcUrl("not a URL")).toBe(false);
+    expect(isValidHttpRpcUrl("")).toBe(false);
+  });
+});
 
 describe("network-specific token storage", () => {
   it("keeps mainnet and testnet token registries separate", () => {

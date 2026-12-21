@@ -674,8 +674,9 @@ one server with separate services, data directories, and ports. Keep staging
 - [x] Configure separate Mainnet and Testnet RPC endpoints and expected chain
   IDs in the explorer and API. Validate each endpoint's `eth_chainId` before
   serving it for the selected network.
-- [ ] Ensure Custom RPC selection routes explorer requests to the entered URL
-  and clearly reports the chain ID returned by that endpoint.
+- [x] Ensure Custom RPC selection routes explorer requests to the entered URL
+      and clearly reports the chain ID returned by that endpoint; reject invalid
+      non-HTTP(S) custom endpoints and cover chain-ID discovery in RPC tests.
 - [ ] Keep staging chain ID `198283` separate from Testnet `198281`; if staging
   runs on the same server, give it its own data directory and nonconflicting
   ports as well.
@@ -1731,7 +1732,7 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 ## Stage 2 — Local contract foundations
 - [x] Compile and execute tests for isolated GYDToken: fixed name/symbol, 6 decimals, zero initial supply, immutable contract-only controller, allowance-based burning, role-separated pause/recovery, mint/burn events, no administrator minting. `npm run test:gyd` passed.
 - [x] Compile and execute tests for ReserveMath: verified-price input interface, decimal normalization, haircuts, 100% minimum, 110% preferred issuance capacity, burned pending liabilities, conservative rounding, redemption fees. `npm run test:gyd` passed.
-- [ ] Add fuzz/invariant transaction-sequence tests; arithmetic tests alone do not establish protocol solvency.
+- [x] Add deterministic transaction-sequence invariants for token supply across mint, transfer, and allowance-based burn. Arithmetic/token tests still do not establish protocol solvency.
 
 ## Stage 3 — Registry, custody and pricing
 - [ ] CollateralRegistry.sol: approved name/symbol/address/network/decimals/feed/haircut/allocation/deposit/mint limits, deposits/redemptions enabled, emergency suspension; role-controlled and timelocked configuration.

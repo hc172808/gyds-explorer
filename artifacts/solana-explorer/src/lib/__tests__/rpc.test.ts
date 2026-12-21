@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getExpectedChainId, getRpcEndpoints } from "../rpc";
+import { checkRpcEndpoint, getExpectedChainId, getNetworkStats, getRpcEndpoints } from "../rpc";
 import { saveRuntimeNodeSettings } from "../networkApi";
 import {
   DEFAULT_PRIMARY_RPC,
@@ -77,16 +77,30 @@ describe("active network RPC configuration", () => {
     expect(getExpectedChainId()).toBe(198281);
   });
 
-  it("accepts the reported chain ID for an admin-configured mainnet RPC", () => {
+  it("accepts the reported chain ID for a custom RPC and routes reads to that endpoint", async () => {
+    const endpoint = "https://rpc.example.invalid";
     setSelectedNetworkConfig({
       type: "custom",
-      name: "Custom Mainnet RPC",
-      rpcEndpoints: ["https://rpc.example.invalid"],
+      name: "Custom RPC",
+      rpcEndpoints: [endpoint],
       chainId: null,
-      customRpcUrl: "https://rpc.example.invalid",
+      customRpcUrl: endpoint,
     });
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as { method: string };
+      const results: Record<string, string> = {
+        eth_chainId: "0x30a69",
+        eth_blockNumber: "0x2a",
+        eth_gasPrice: "0x3b9aca00",
+      };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: results[request.method] ?? "0x0" }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
-    expect(getRpcEndpoints()).toEqual(["https://rpc.example.invalid"]);
+    expect(getRpcEndpoints()).toEqual([endpoint]);
     expect(getExpectedChainId()).toBeNull();
+    await expect(getNetworkStats()).resolves.toMatchObject({ chainId: 199273, blockNumber: 42 });
+    await expect(checkRpcEndpoint(endpoint)).resolves.toMatchObject({ online: true, chainId: 199273 });
+    expect(fetchMock).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "POST" }));
   });
 });
