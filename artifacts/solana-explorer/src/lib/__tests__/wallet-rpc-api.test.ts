@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => new Map<string, { value: string }>());
-vi.mock("../../../../api-server/node_modules/@workspace/db/src/index.ts", () => ({ db: {
+vi.mock("@workspace/db", () => ({ db: {
   select: () => ({ from: () => ({ where: () => ({ limit: async () => Array.from(store.values()) }) }) }),
   insert: () => ({ values: (row: { key: string; value: string }) => ({ onConflictDoUpdate: async () => { store.set(row.key, { value: row.value }); } }) }),
 } }));
