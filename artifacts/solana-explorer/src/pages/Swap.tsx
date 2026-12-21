@@ -88,7 +88,7 @@ function errorText(error: unknown) {
 }
 
 export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
-  const { networkType } = useNetwork();
+  const { networkType, setNetworkType } = useNetwork();
   const [account, setAccount] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [dexAddress, setDexAddress] = useState("");
@@ -193,9 +193,10 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
   }, []);
 
   useEffect(() => {
+    if (networkType !== "testnet") return;
     const savedAddress = localStorage.getItem(DEX_ADDRESS_KEY);
     if (savedAddress) void loadDex(savedAddress);
-  }, [loadDex]);
+  }, [loadDex, networkType]);
 
   useEffect(() => {
     if (!tokenAAddress && erc20Choices.length > 0) setTokenAAddress(erc20Choices[0].address);
@@ -582,6 +583,24 @@ export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
       ))}
     </select>
   );
+
+  if (networkType !== "testnet") {
+    return (
+      <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
+        <header>
+          <h1 className="text-3xl font-bold">GYDS Testnet Swap</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Experimental constant-product exchange · chain 198281 only</p>
+        </header>
+        <section role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-5">
+          <h2 className="font-semibold">Testnet only</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            This DEX and its token addresses are only available on GYDS Testnet. Your Mainnet coins and tokens stay on Mainnet and are not accessible from this page.
+          </p>
+          <Button className="mt-4" onClick={() => setNetworkType("testnet")}>Switch to Testnet</Button>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
