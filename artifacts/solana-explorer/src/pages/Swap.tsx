@@ -87,7 +87,7 @@ function errorText(error: unknown) {
   return getWalletError(error);
 }
 
-export default function Swap() {
+export default function Swap({ adminMode = false }: { adminMode?: boolean }) {
   const { networkType } = useNetwork();
   const [account, setAccount] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -587,7 +587,7 @@ export default function Swap() {
     <main className="container mx-auto max-w-5xl space-y-6 px-4 py-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">GYDS Testnet Swap</h1>
+          <h1 className="text-3xl font-bold">{adminMode ? "Testnet DEX & GYD administration" : "GYDS Testnet Swap"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">Experimental constant-product exchange · chain 198281 only</p>
         </div>
         <Button onClick={connectWallet} disabled={connecting} className="gap-2">
@@ -612,7 +612,7 @@ export default function Swap() {
         </p>
       )}
 
-      <details className="rounded-2xl border border-border bg-card p-5">
+      {adminMode && <details className="rounded-2xl border border-border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">Advanced testnet setup</summary>
         <div className="mt-4 space-y-4">
       <section className="rounded-2xl border border-border bg-card p-5">
@@ -681,9 +681,9 @@ export default function Swap() {
         )}
       </section>
         </div>
-      </details>
+      </details>}
 
-      <section className="rounded-2xl border border-primary/30 bg-card p-5">
+      {!adminMode && <section className="rounded-2xl border border-primary/30 bg-card p-5">
         <div className="mb-4 flex items-center gap-2">
           <Coins className="h-5 w-5 text-primary" />
           <div>
@@ -722,9 +722,9 @@ export default function Swap() {
           {fromToken?.address === "NATIVE" && <p className="text-xs text-muted-foreground">Native GYDS swaps use the DEX’s WGYDS wrapper pool.</p>}
           {toToken?.address === "NATIVE" && <p className="text-xs text-muted-foreground">Output WGYDS is unwrapped and sent to your wallet as native GYDS.</p>}
         </div>
-      </section>
+      </section>}
 
-      <details className="rounded-2xl border border-border bg-card p-5">
+      {adminMode && <details className="rounded-2xl border border-border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">GYD collateral setup with USDT</summary>
         <div className="mt-4 space-y-3 text-sm text-muted-foreground">
           <p>USDT is the intended reserve asset, but this guide is preparation only. No verified USDT contract, Mainnet price feed, multisig, or audited GYD collateral controller is configured here. Do not deposit or approve Mainnet funds through this page.</p>
@@ -736,9 +736,9 @@ export default function Swap() {
           </ol>
           <p className="text-xs">Until those items are verified and deployed, GYD issuance and redemption remain disabled. The testnet swap below is unrelated to GYD collateral.</p>
         </div>
-      </details>
+      </details>}
 
-      <details className="rounded-2xl border border-border bg-card p-5">
+      {adminMode && <details className="rounded-2xl border border-border bg-card p-5">
         <summary className="cursor-pointer text-sm font-semibold">Liquidity tools</summary>
         <div className="mt-4 space-y-4">
       {wrappedNative && account && (
@@ -814,11 +814,11 @@ export default function Swap() {
       </section>
 
         </div>
-      </details>
+      </details>}
 
-      <p className="text-xs text-muted-foreground">
+      {adminMode && <p className="text-xs text-muted-foreground">
         Testnet approvals and transactions require confirmation in your wallet. No production GYD collateral action is available here.
-      </p>
+      </p>}
     </main>
   );
 }

@@ -5,7 +5,7 @@ import {
   CheckCircle, XCircle, RefreshCw, Settings, Network,
   Server, Wifi, WifiOff, Copy, RotateCcw, Save, Activity,
   Coins, Plus, ExternalLink, ChevronDown, ChevronUp, Zap, AlertCircle,
-  CalendarClock, Clock3,
+  CalendarClock, Clock3, ArrowDownUp,
 } from "lucide-react";
 import { useTokenDeploy, fetchTokenBalances, type DeployResult } from "@/lib/useTokenDeploy";
 import { Link, useNavigate } from "react-router-dom";
@@ -47,10 +47,11 @@ import TGYD_TEST_TOKEN_SOURCE from "@/lib/TGYDTestToken.sol?raw";
 import { getNativeCoinForNetwork } from "@/lib/coins";
 import { getEthereumProviderForAccount, switchToGydsNetwork } from "@/lib/wallet";
 import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@/lib/networkConfig";
+import Swap from "./Swap";
 
 const API_BASE = API_BASE_URL;
 
-type Tab = "wallets" | "node" | "nodes" | "coins" | "tokens" | "updates";
+type Tab = "wallets" | "node" | "nodes" | "coins" | "tokens" | "updates" | "dex";
 type RpcConnectionMode = "auto" | "server" | "remote";
 
 const RPC_CONNECTION_MODE_KEY = "gyds_rpc_connection_mode";
@@ -1880,6 +1881,7 @@ const AdminDashboard = () => {
     { id: "nodes",   label: "Network Nodes",  icon: <Network  className="w-3.5 h-3.5" /> },
     { id: "coins",   label: "Coins",          icon: <Coins    className="w-3.5 h-3.5" /> },
     { id: "tokens",  label: "Tokens",         icon: <Coins    className="w-3.5 h-3.5" /> },
+    { id: "dex",     label: "DEX / GYD",      icon: <ArrowDownUp className="w-3.5 h-3.5" /> },
     { id: "updates", label: "Auto Updates",   icon: <CalendarClock className="w-3.5 h-3.5" /> },
     { id: "wallets", label: "Admin Wallets",  icon: <Shield   className="w-3.5 h-3.5" /> },
   ];
@@ -1923,6 +1925,7 @@ const AdminDashboard = () => {
         {activeTab === "nodes"   && <NodesTab />}
         {activeTab === "coins"   && <CoinSettingsTab />}
         {activeTab === "tokens"  && <TokensTab />}
+        {activeTab === "dex"     && <Swap adminMode />}
         {activeTab === "updates" && <AutoUpdateSettingsTab />}
         {activeTab === "wallets" && <AdminWalletsTab />}
       </motion.div>
