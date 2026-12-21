@@ -1,8 +1,8 @@
 import { Router } from "express";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
-import { db } from "@workspace/db";
-import { marketPriceSnapshotsTable } from "@workspace/db";
-import { collectMainnetPriceSnapshot } from "../services/mainnet-price";
+import { isAddress } from "ethers";
+import { and, eq, gte, sql } from "drizzle-orm";
+import { db, marketPriceSnapshotsTable } from "@workspace/db";
+import { collectMainnetPriceSnapshot, getConfiguredMainnetPriceToken } from "../services/mainnet-price";
 
 const router = Router();
 const RANGE_MS = {
@@ -26,23 +26,27 @@ router.get("/market-price-history", async (req, res) => {
   const range = typeof req.query.range === "string" && req.query.range in RANGE_MS
     ? req.query.range as PriceRange
     : "24h";
+  const requestedAddress = typeof req.query.tokenAddress === "string" ? req.query.tokenAddress : undefined;
+  const nativeAsset = req.query.asset === "native";
+  if (req.query.asset !== undefined && req.query.asset !== "native") {
+    res.status(400).json({ error: "Unsupported asset type." });
+    return;
+  }
+  if (nativeAsset && requestedAddress) {
+    res.status(400).json({ error: "Native asset history cannot include a token address." });
+    return;
+  }
+  if (requestedAddress && !isAddress(requestedAddress)) {
+    res.status(400).json({ error: "Enter a valid token contract address." });
+    return;
+  }
 
   try {
-    await collectMainnetPriceSnapshot();
-    const [latestSnapshot] = await db.select({ tokenAddress: marketPriceSnapshotsTable.tokenAddress })
-      .from(marketPriceSnapshotsTable)
-      .orderBy(desc(marketPriceSnapshotsTable.sampledAt))
-      .limit(1);
-    const tokenAddress = latestSnapshot?.tokenAddress;
-    if (!tokenAddress) {
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ pair: "GYD/GYDS", points: [], trackingSince: null, asOf: null });
-      return;
-    }
-
+    const token = await getConfiguredMainnetPriceToken(requestedAddress);
+    await collectMainnetPriceSnapshot(token.address);
     const [earliest] = await db.select({ sampledAt: sql<Date>`min(${marketPriceSnapshotsTable.sampledAt})` })
       .from(marketPriceSnapshotsTable)
-      .where(eq(marketPriceSnapshotsTable.tokenAddress, tokenAddress));
+      .where(eq(marketPriceSnapshotsTable.tokenAddress, token.address));
     const trackingStart = earliest?.sampledAt ? new Date(earliest.sampledAt) : new Date();
     const start = range === "all" ? trackingStart : new Date(Date.now() - RANGE_MS[range]);
     const rangeDurationMs = Math.max(60_000, Date.now() - start.getTime());
@@ -50,11 +54,13 @@ router.get("/market-price-history", async (req, res) => {
     const bucket = sql<Date>`to_timestamp(floor(extract(epoch from ${marketPriceSnapshotsTable.sampledAt}) / ${bucketSeconds}) * ${bucketSeconds})`;
     const rows = await db.select({
       timestamp: bucket,
-      price: sql<string>`avg(${marketPriceSnapshotsTable.price})::text`,
+      price: nativeAsset
+        ? sql<string>`avg(1 / ${marketPriceSnapshotsTable.price})::text`
+        : sql<string>`avg(${marketPriceSnapshotsTable.price})::text`,
     })
       .from(marketPriceSnapshotsTable)
       .where(and(
-        eq(marketPriceSnapshotsTable.tokenAddress, tokenAddress),
+        eq(marketPriceSnapshotsTable.tokenAddress, token.address),
         gte(marketPriceSnapshotsTable.sampledAt, start),
       ))
       .groupBy(bucket)
@@ -66,13 +72,15 @@ router.get("/market-price-history", async (req, res) => {
     }));
     res.setHeader("Cache-Control", "no-store");
     res.json({
-      pair: "GYD/GYDS",
+      pair: nativeAsset ? `GYDS/${token.symbol}` : `${token.symbol}/GYDS`,
+      tokenAddress: nativeAsset ? null : token.address,
+      priceUnit: nativeAsset ? token.symbol : "GYDS",
       points,
       trackingSince: earliest?.sampledAt ? new Date(earliest.sampledAt).toISOString() : null,
       asOf: points.at(-1)?.timestamp ?? null,
     });
   } catch (error) {
-    req.log.error({ err: error, range }, "Read Mainnet market price history error");
+    req.log.error({ err: error, range, tokenAddress: requestedAddress }, "Read Mainnet market price history error");
     res.status(503).json({
       error: error instanceof Error ? error.message : "Mainnet price history is unavailable.",
     });

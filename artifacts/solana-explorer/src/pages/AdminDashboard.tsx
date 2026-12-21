@@ -49,6 +49,7 @@ import { getEthereumProviderForAccount, switchToGydsNetwork } from "@/lib/wallet
 import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@/lib/networkConfig";
 import Swap from "./Swap";
 import MainnetDexSettings from "@/components/MainnetDexSettings";
+import { fetchMainnetDexConfig, saveMainnetDexConfig } from "@/lib/dexSettingsApi";
 
 const API_BASE = API_BASE_URL;
 
@@ -1295,6 +1296,25 @@ function TokensTab() {
         description: error instanceof Error ? error.message : "Save the contract in Admin → Coins.",
       });
     }
+
+    if (networkType === "mainnet" && network.chainId === 198282) {
+      try {
+        const config = await fetchMainnetDexConfig();
+        const exists = config.tokens.some((token) => token.address.toLowerCase() === result.contractAddress.toLowerCase());
+        if (!exists) {
+          if (config.tokens.length >= 50) throw new Error("The Mainnet DEX token list is full. Remove an unused entry in Admin → Mainnet DEX first.");
+          await saveMainnetDexConfig({
+            ...config,
+            tokens: [...config.tokens, { address: result.contractAddress, symbol: result.symbol, decimals: result.decimals }],
+          });
+        }
+        toast.info("Added to Mainnet DEX price tracking. Quotes begin after the router is enabled and this token has liquidity.");
+      } catch (error) {
+        toast.error("Token deployed, but DEX price tracking could not be configured", {
+          description: error instanceof Error ? error.message : "Add this contract in Admin → Mainnet DEX.",
+        });
+      }
+    }
   };
 
   const handleDeploy = async () => {
@@ -1417,7 +1437,7 @@ Currency:      ${nativeCoin.symbol}`;
         </div>
         <div className="p-5 space-y-5">
           <p className="text-sm text-muted-foreground">
-            Configure your token parameters, then deploy to the GYDS network using Remix IDE or the geth console.
+            Configure an ERC-20 token and deploy it to the selected GYDS network directly with your connected wallet. There is no app fee; the network still charges gas.
           </p>
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
             <div className="flex-1">
@@ -1459,6 +1479,10 @@ Currency:      ${nativeCoin.symbol}`;
           {/* Mintable toggle */}
           <div className="flex items-center gap-3 p-3 rounded-lg border border-border bg-secondary/20">
             <button
+              type="button"
+              role="switch"
+              aria-checked={mintable}
+              aria-label="Allow the token owner to mint additional tokens"
               onClick={() => setMintable((m) => !m)}
               className={`relative w-10 h-5 rounded-full transition-colors ${mintable ? "bg-primary" : "bg-muted"}`}
             >
@@ -1527,7 +1551,7 @@ Currency:      ${nativeCoin.symbol}`;
             Deploy the token above to the selected GYDS network. Your browser wallet will add that network if needed.
           </p>
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-muted-foreground">
-            Deployment needs native GYDS for network fees on {network.name}
+            No app or platform fee is charged for creating the ERC-20. Deployment still needs native {nativeCoin.symbol} for network gas on {network.name}
             {network.chainId === null ? "" : ` (chain ID ${network.chainId})`}. Fund the same admin wallet on this network first;
             token balances such as GYD or tUSDT cannot pay gas.
           </div>
@@ -1539,7 +1563,7 @@ Currency:      ${nativeCoin.symbol}`;
               className="w-full gap-2 h-11 text-sm font-semibold"
             >
               <Zap className="w-4 h-4" />
-              Deploy {tokenName || "Token"} ({tokenSymbol || "???"}) with wallet
+              Deploy {tokenName || "Token"} ({tokenSymbol || "???"}) · no app fee
             </Button>
           )}
 

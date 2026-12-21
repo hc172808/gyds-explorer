@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { formatUnitsRaw, getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
 import { fetchCoinSettings } from "@/lib/networkApi";
+import MainnetPriceChart from "@/components/MainnetPriceChart";
 import { getEthereumProvider } from "@/lib/ethereumProvider";
 import { fetchTokenDetails, fetchTokenHolding, fetchRecentTokenTransfers, fetchIndexedTokenTransfers, validateTokenSend, validateTokenChain, type IndexedTokenTransferHistory } from "@/lib/tokenDetails";
 import { rpcCall } from "@/lib/rpc";
@@ -109,7 +110,18 @@ export default function TokenDetail() {
     {catalogAsset && !tokenAddress && <div role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">This asset has no verified contract address configured on {network.name}. Contract supply, wallet balances, transfers, and transaction history are unavailable until its deployment is verified.</div>}
     {(native || token || catalogAsset) && <>
       <Panel title="Token overview"><dl className="grid grid-cols-2 md:grid-cols-4 gap-5"><Field label="Current price" value={unavailable} /><Field label="24-hour change" value={unavailable} /><Field label="Market capitalization" value={unavailable} /><Field label="Trading volume" value={unavailable} /><Field label="Total supply" value={token ? `${formatUnitsRaw(token.totalSupply, decimals, { grouping: true })} ${symbol}` : native ? "Not independently verified" : "Unavailable until a deployed contract is verified"} /><Field label="Circulating supply" value={unavailable} /><Field label="Maximum supply" value={unavailable} /><Field label="Number of holders" value="Not indexed" /></dl></Panel>
-      <Panel title="Price analytics"><div className="rounded-lg border border-dashed border-border p-8 text-center"><p className="text-sm text-muted-foreground">Historical price, volume and market capitalization data are unavailable.</p><p className="text-xs text-muted-foreground mt-2">No verified market-data source is connected. An intended peg is not a market price.</p></div></Panel>
+      <MainnetPriceChart
+        tokenAddress={native ? undefined : tokenAddress || metadata?.contractAddress || undefined}
+        tokenSymbol={symbol}
+        invertNativeQuote={native && networkType === "mainnet"}
+        unavailableReason={native && networkType !== "mainnet"
+          ? `No configured DEX quote history is available for native ${symbol} on ${network.name}.`
+          : !native && networkType !== "mainnet"
+            ? "Configured DEX price history is available for Mainnet assets only."
+            : !native && !tokenAddress && !metadata?.contractAddress
+              ? "A verified contract address is required before this asset can be quoted."
+              : undefined}
+      />
       <div className="grid lg:grid-cols-2 gap-6"><Panel title="Your holdings">
         {!native && !token ? <p className="text-sm text-muted-foreground">Holdings are unavailable until this token has a verified deployed contract.</p> : !wallet ? <><p className="text-sm text-muted-foreground">Connect your wallet to read your balance. Connecting does not send a transaction.</p><Button onClick={() => connect.mutate()} disabled={connect.isPending}><Wallet className="h-4 w-4 mr-2" />Connect wallet</Button></> : <><p className="font-mono text-xs break-all">{wallet}</p><p className="text-2xl font-mono">{holding.isLoading ? "Loading balance…" : holding.data !== undefined ? `${formatUnitsRaw(holding.data, decimals, { maxFractionDigits: decimals })} ${symbol}` : "Balance unavailable"}</p>{holding.isError && <button className="text-sm text-primary" onClick={() => holding.refetch()}>Retry wallet balance</button>}<p className="text-xs text-muted-foreground">Portfolio value and allocation require verified market prices.</p><Button variant="outline" onClick={() => copy(wallet)}><Copy className="h-4 w-4 mr-2" />Receive: copy wallet address</Button><Button variant="ghost" onClick={() => connect.mutate()}>Reconnect wallet</Button></>}
         {native ? <Link to="/wallet/setup" className="block text-sm text-primary">Add network to wallet</Link> : token ? <Button variant="outline" onClick={() => importToken.mutate()} disabled={importToken.isPending}>Add token to wallet</Button> : <p className="text-xs text-muted-foreground">Wallet import becomes available after a contract address is verified.</p>}

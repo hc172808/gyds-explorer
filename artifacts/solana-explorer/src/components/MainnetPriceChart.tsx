@@ -28,13 +28,25 @@ interface PricePoint {
 }
 interface PriceHistory {
   pair: string;
+  priceUnit?: string;
+  tokenAddress?: string | null;
   points: PricePoint[];
   trackingSince: string | null;
   asOf: string | null;
 }
 
-async function fetchPriceHistory(range: PriceRange): Promise<PriceHistory> {
-  const response = await fetch(`${API_BASE_URL}/market-price-history?range=${range}`, { cache: "no-store" });
+interface MainnetPriceChartProps {
+  tokenAddress?: string | null;
+  tokenSymbol?: string;
+  invertNativeQuote?: boolean;
+  unavailableReason?: string;
+}
+
+async function fetchPriceHistory(range: PriceRange, tokenAddress?: string, invertNativeQuote = false): Promise<PriceHistory> {
+  const query = new URLSearchParams({ range });
+  if (tokenAddress) query.set("tokenAddress", tokenAddress);
+  if (invertNativeQuote) query.set("asset", "native");
+  const response = await fetch(`${API_BASE_URL}/market-price-history?${query.toString()}`, { cache: "no-store" });
   let payload: (Omit<PriceHistory, "points"> & {
     points: Array<{ timestamp: string; price: string | number }>;
     error?: string;
@@ -65,14 +77,22 @@ function formatAxisTime(value: string, range: PriceRange) {
     : date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-export default function MainnetPriceChart() {
+export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", invertNativeQuote = false, unavailableReason }: MainnetPriceChartProps) {
   const [range, setRange] = useState<PriceRange>("24h");
-  const { data, error, isLoading } = useSWR(["mainnet-price-history", range], ([, selectedRange]) =>
-    fetchPriceHistory(selectedRange as PriceRange), {
+  const normalizedAddress = tokenAddress?.trim() || undefined;
+  const enabled = !unavailableReason;
+  const { data, error, isLoading } = useSWR(
+    enabled ? ["mainnet-price-history", normalizedAddress || "default-gyd", invertNativeQuote, range] : null,
+    ([, address, invert, selectedRange]) => fetchPriceHistory(selectedRange as PriceRange, address === "default-gyd" ? undefined : address as string, Boolean(invert)),
+    {
       refreshInterval: 60_000,
       revalidateOnFocus: true,
       shouldRetryOnError: false,
-    });
+    },
+  );
+  const pair = data?.pair || (invertNativeQuote ? "GYDS/GYD" : unavailableReason ? `${tokenSymbol} price history` : `${tokenSymbol}/GYDS`);
+  const priceUnit = data?.priceUnit || (invertNativeQuote ? "GYD" : "GYDS");
+  const chartId = `asset-price-${normalizedAddress?.slice(2, 10) || (invertNativeQuote ? "native" : "gyd")}`;
   const latest = data?.points.at(-1);
   const currentPrice = latest ? Number(latest.price) : null;
   const firstPrice = data?.points[0] ? Number(data.points[0].price) : null;
@@ -86,22 +106,22 @@ export default function MainnetPriceChart() {
         <div>
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-primary" aria-hidden="true" />
-            <h2 id="mainnet-price-heading" className="text-base font-semibold">GYD / GYDS</h2>
-            <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">MAINNET DEX</span>
+            <h2 id="mainnet-price-heading" className="text-base font-semibold">{pair}</h2>
+            {!unavailableReason && <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">MAINNET DEX</span>}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">Live router quote · 1 GYD in native GYDS</p>
+          <p className="mt-1 text-xs text-muted-foreground">{unavailableReason ? "Market quote unavailable" : `Live router quote · 1 ${tokenSymbol} in ${priceUnit}`}</p>
         </div>
         <div className="text-left sm:text-right">
           <p className="font-mono text-2xl font-semibold tabular-nums">
-            {currentPrice === null ? "—" : formatPrice(currentPrice)} <span className="text-sm font-medium text-muted-foreground">GYDS</span>
+            {currentPrice === null ? "—" : formatPrice(currentPrice)} <span className="text-sm font-medium text-muted-foreground">{priceUnit}</span>
           </p>
           <p className={`mt-1 text-xs tabular-nums ${change === null ? "text-muted-foreground" : change >= 0 ? "text-primary" : "text-destructive"}`}>
-            {change === null ? "Waiting for price history" : `${change >= 0 ? "+" : ""}${change.toFixed(2)}% in selected range`}
+            {change === null ? (unavailableReason ? "No configured market quote" : "Waiting for price history") : `${change >= 0 ? "+" : ""}${change.toFixed(2)}% in selected range`}
           </p>
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Price chart time range">
+      {!unavailableReason && <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Price chart time range">
         {RANGES.map((item) => (
           <Button
             key={item.key}
@@ -115,22 +135,28 @@ export default function MainnetPriceChart() {
             {item.label}
           </Button>
         ))}
-      </div>
+      </div>}
 
-      <div className="mt-3 h-52 w-full sm:h-64" role="img" aria-label={`GYD to GYDS mainnet price for the last ${range}`}>
-        {isLoading && !data ? (
+      <div className="mt-3 h-52 w-full sm:h-64" role="img" aria-label={`${pair} price history for the last ${range}`}>
+        {unavailableReason ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <Clock3 className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+            <p className="text-sm font-medium">No price source for this asset</p>
+            <p className="max-w-md text-xs leading-relaxed text-muted-foreground">{unavailableReason}</p>
+          </div>
+        ) : isLoading && !data ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> Loading Mainnet quote history
           </div>
         ) : error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-            <p className="text-sm font-medium">Mainnet price is unavailable</p>
+            <p className="text-sm font-medium">{tokenSymbol} price is unavailable</p>
             <p className="max-w-md text-xs leading-relaxed text-muted-foreground">{error.message}</p>
           </div>
         ) : data?.points.length ? (
           <ChartContainer
-            id="gyd-mainnet-price"
-            config={{ price: { label: "GYDS per GYD", color: "var(--chart-1)" } }}
+            id={chartId}
+            config={{ price: { label: `${priceUnit} per ${tokenSymbol}`, color: "var(--chart-1)" } }}
             className="h-full w-full aspect-auto"
           >
             <AreaChart data={data.points} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
@@ -162,12 +188,12 @@ export default function MainnetPriceChart() {
                 content={
                   <ChartTooltipContent
                     hideLabel
-                    formatter={(value) => <span className="font-mono">{formatPrice(Number(value))} GYDS per GYD</span>}
+                    formatter={(value) => <span className="font-mono">{formatPrice(Number(value))} {priceUnit} per {tokenSymbol}</span>}
                   />
                 }
                 labelFormatter={(label) => new Date(String(label)).toLocaleString()}
               />
-              <Area type="monotone" dataKey="price" name="GYDS per GYD" stroke="var(--color-price)" strokeWidth={2} fill="url(#gydPriceFill)" dot={data.points.length === 1} isAnimationActive={false} />
+              <Area type="monotone" dataKey="price" name={`${priceUnit} per ${tokenSymbol}`} stroke="var(--color-price)" strokeWidth={2} fill="url(#gydPriceFill)" dot={data.points.length === 1} isAnimationActive={false} />
             </AreaChart>
           </ChartContainer>
         ) : (
@@ -183,7 +209,7 @@ export default function MainnetPriceChart() {
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
         {data?.asOf ? `Last sampled ${new Date(data.asOf).toLocaleString()}. ` : ""}
-        DEX quote only; Testnet assets have no market price. History starts when tracking is enabled and is not backfilled.
+        DEX quote only; assets need configured liquidity to produce a market price. History starts when tracking is enabled and is not backfilled.
       </p>
     </section>
   );

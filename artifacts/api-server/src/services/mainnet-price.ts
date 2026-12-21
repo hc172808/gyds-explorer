@@ -9,12 +9,18 @@ const SNAPSHOT_INTERVAL_MS = 60_000;
 const ROUTER_ABI = ["function getAmountsOut(uint256 amountIn,address[] path) view returns (uint256[] amounts)"];
 const RPC_TIMEOUT_MS = 8_000;
 
+export interface MainnetPriceToken {
+  address: string;
+  symbol: string;
+  decimals: number;
+}
+
 interface MainnetDexConfig {
   chainId: number;
   enabled: boolean;
   routerAddress: string;
   wrappedNativeAddress: string;
-  tokens: Array<{ address: string; symbol: string; decimals: number }>;
+  tokens: MainnetPriceToken[];
 }
 
 interface MarketPriceLogger {
@@ -36,24 +42,25 @@ function readConfig(value: unknown): MainnetDexConfig {
     throw new Error("Mainnet DEX settings are unavailable.");
   }
   const config = value as Record<string, unknown>;
-  const tokens = Array.isArray(config.tokens) ? config.tokens : [];
-  const token = tokens.find((entry) => {
-    if (!entry || typeof entry !== "object") return false;
-    const symbol = (entry as Record<string, unknown>).symbol;
-    return typeof symbol === "string" && symbol.trim().toUpperCase() === "GYD";
-  }) as Record<string, unknown> | undefined;
+  const rawTokens = Array.isArray(config.tokens) ? config.tokens : [];
+  const tokens = rawTokens.flatMap((entry): MainnetPriceToken[] => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+    const token = entry as Record<string, unknown>;
+    if (typeof token.address !== "string" || !isAddress(token.address) ||
+        typeof token.symbol !== "string" || !/^[A-Za-z0-9._-]{1,20}$/.test(token.symbol.trim()) ||
+        !Number.isInteger(token.decimals) || Number(token.decimals) < 0 || Number(token.decimals) > 36) return [];
+    return [{ address: token.address.toLowerCase(), symbol: token.symbol.trim(), decimals: Number(token.decimals) }];
+  });
   if (config.chainId !== MAINNET_CHAIN_ID || config.enabled !== true || typeof config.routerAddress !== "string" || !isAddress(config.routerAddress) ||
-      typeof config.wrappedNativeAddress !== "string" || !isAddress(config.wrappedNativeAddress) ||
-      !token || typeof token.address !== "string" || !isAddress(token.address) ||
-      !Number.isInteger(token.decimals) || Number(token.decimals) < 0 || Number(token.decimals) > 36) {
-    throw new Error("Enable the Mainnet DEX and configure a GYD token and wrapped GYDS pair to collect a price.");
+      typeof config.wrappedNativeAddress !== "string" || !isAddress(config.wrappedNativeAddress) || tokens.length === 0) {
+    throw new Error("Enable the Mainnet DEX and configure supported tokens with liquidity against wrapped GYDS to collect price history.");
   }
   return {
     chainId: MAINNET_CHAIN_ID,
     enabled: true,
     routerAddress: config.routerAddress,
     wrappedNativeAddress: config.wrappedNativeAddress,
-    tokens: [{ address: token.address, symbol: "GYD", decimals: Number(token.decimals) }],
+    tokens,
   };
 }
 
@@ -62,6 +69,19 @@ async function getConfig() {
     .from(systemSettingsTable).where(eq(systemSettingsTable.key, MAINNET_DEX_KEY)).limit(1);
   if (!setting) throw new Error("Mainnet DEX has not been configured.");
   return readConfig(JSON.parse(setting.value));
+}
+
+export async function getConfiguredMainnetPriceToken(address?: string): Promise<MainnetPriceToken> {
+  const config = await getConfig();
+  const token = address
+    ? config.tokens.find((item) => item.address.toLowerCase() === address.toLowerCase())
+    : config.tokens.find((item) => item.symbol.toUpperCase() === "GYD");
+  if (!token) {
+    throw new Error(address
+      ? "This token is not enabled in Mainnet DEX price settings. Add its contract address in Admin → Mainnet DEX."
+      : "No GYD token is configured in Mainnet DEX price settings.");
+  }
+  return token;
 }
 
 async function rpcEndpoints() {
@@ -89,8 +109,7 @@ async function rpcEndpoints() {
   ))];
 }
 
-async function quoteMainnetGyd(config: MainnetDexConfig) {
-  const token = config.tokens[0];
+async function quoteMainnetToken(config: MainnetDexConfig, token: MainnetPriceToken) {
   const endpoints = await rpcEndpoints();
   let lastError: unknown;
 
@@ -105,8 +124,8 @@ async function quoteMainnetGyd(config: MainnetDexConfig) {
         "DEX quote timed out",
       );
       const price = formatUnits(amounts[1], 18);
-      if (!Number.isFinite(Number(price)) || Number(price) <= 0) throw new Error("The DEX returned an invalid GYD/GYDS quote.");
-      return { tokenAddress: token.address.toLowerCase(), price };
+      if (!Number.isFinite(Number(price)) || Number(price) <= 0) throw new Error(`The DEX returned an invalid ${token.symbol}/GYDS quote.`);
+      return { tokenAddress: token.address, price };
     } catch (error) {
       lastError = error;
     } finally {
@@ -117,23 +136,38 @@ async function quoteMainnetGyd(config: MainnetDexConfig) {
   throw new Error(lastError instanceof Error ? lastError.message : "No configured RPC could quote the Mainnet DEX.");
 }
 
-export async function collectMainnetPriceSnapshot() {
-  const config = await getConfig();
-  const tokenAddress = config.tokens[0].address.toLowerCase();
-  const now = new Date();
-  const sampledAt = new Date(Math.floor(now.getTime() / SNAPSHOT_INTERVAL_MS) * SNAPSHOT_INTERVAL_MS);
+async function collectTokenSnapshot(config: MainnetDexConfig, token: MainnetPriceToken) {
+  const sampledAt = new Date(Math.floor(Date.now() / SNAPSHOT_INTERVAL_MS) * SNAPSHOT_INTERVAL_MS);
   const [existing] = await db.select({ sampledAt: marketPriceSnapshotsTable.sampledAt })
     .from(marketPriceSnapshotsTable)
-    .where(and(eq(marketPriceSnapshotsTable.tokenAddress, tokenAddress), eq(marketPriceSnapshotsTable.sampledAt, sampledAt)))
+    .where(and(eq(marketPriceSnapshotsTable.tokenAddress, token.address), eq(marketPriceSnapshotsTable.sampledAt, sampledAt)))
     .limit(1);
   if (existing) return;
 
-  const quote = await quoteMainnetGyd(config);
-  await db.insert(marketPriceSnapshotsTable).values({
-    tokenAddress: quote.tokenAddress,
-    sampledAt,
-    price: quote.price,
-  }).onConflictDoNothing();
+  const quote = await quoteMainnetToken(config, token);
+  await db.insert(marketPriceSnapshotsTable).values({ ...quote, sampledAt }).onConflictDoNothing();
+}
+
+export async function collectMainnetPriceSnapshot(tokenAddress?: string) {
+  const config = await getConfig();
+  const token = tokenAddress
+    ? config.tokens.find((item) => item.address.toLowerCase() === tokenAddress.toLowerCase())
+    : config.tokens.find((item) => item.symbol.toUpperCase() === "GYD");
+  if (!token) throw new Error(tokenAddress
+    ? "This token is not enabled in Mainnet DEX price settings. Add its contract address in Admin → Mainnet DEX."
+    : "No GYD token is configured in Mainnet DEX price settings.");
+  await collectTokenSnapshot(config, token);
+}
+
+async function collectConfiguredSnapshots(logger?: MarketPriceLogger) {
+  const config = await getConfig();
+  await Promise.all(config.tokens.map(async (token) => {
+    try {
+      await collectTokenSnapshot(config, token);
+    } catch (error) {
+      logger?.warn({ err: error, tokenAddress: token.address, symbol: token.symbol }, "Mainnet token price snapshot failed");
+    }
+  }));
 }
 
 export function startMainnetPriceCollector(logger: MarketPriceLogger) {
@@ -142,9 +176,9 @@ export function startMainnetPriceCollector(logger: MarketPriceLogger) {
     if (collecting) return;
     collecting = true;
     try {
-      await collectMainnetPriceSnapshot();
+      await collectConfiguredSnapshots(logger);
     } catch (error) {
-      logger.warn({ err: error }, "Mainnet GYD price snapshot failed");
+      logger.warn({ err: error }, "Mainnet price snapshots failed");
     } finally {
       collecting = false;
     }
