@@ -13,7 +13,7 @@ vi.mock("../../../../api-server/src/middlewares/requireAdmin", () => ({ requireA
 vi.mock("../../../../api-server/src/middlewares/requireFeatureEnabled", () => ({
   requireFeatureEnabled: () => (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
-import router, { validateWalletRpcUrls } from "../../../../api-server/src/routes/system-settings";
+import router, { validateAdditionalNetworkRpcSettings, validateWalletRpcUrls } from "../../../../api-server/src/routes/system-settings";
 
 async function request(method: "get" | "put", body?: unknown, role?: string) {
   let status = 200;
@@ -58,5 +58,42 @@ describe("persistent wallet RPC API", () => {
   it("rejects invalid URLs before storing them", async () => {
     expect((await request("put", { network: "mainnet", rpcUrls: [] }, "admin")).status).toBe(400);
     expect(store.size).toBe(0);
+  });
+  it("validates additional EVM, Solana, and other network RPC entries", () => {
+    const settings = validateAdditionalNetworkRpcSettings([
+      { id: "bsc-mainnet", name: "BNB Smart Chain", family: "evm", networkId: "56", rpcUrls: ["https://bsc-rpc.example.com"] },
+      { id: "solana-mainnet", name: "Solana Mainnet", family: "solana", networkId: "mainnet-beta", rpcUrls: ["https://solana-rpc.example.com"] },
+    ]);
+    expect(settings.map(({ id, family }) => [id, family])).toEqual([
+      ["bsc-mainnet", "evm"],
+      ["solana-mainnet", "solana"],
+    ]);
+    expect(() => validateAdditionalNetworkRpcSettings([
+      { id: "bsc", name: "BNB", family: "evm", networkId: "not-a-chain-id", rpcUrls: ["https://rpc.example.com"] },
+    ])).toThrow("EVM chain ID");
+    expect(() => validateAdditionalNetworkRpcSettings([
+      { id: "solana", name: "Solana", family: "solana", networkId: "", rpcUrls: ["http://127.0.0.1:8899"] },
+    ])).toThrow();
+  });
+  it("stores additional network RPC settings only for admins", async () => {
+    const body = { networks: [{ id: "bsc-mainnet", name: "BNB Smart Chain", family: "evm", networkId: "56", rpcUrls: ["https://bsc-rpc.example.com"] }] };
+    const route = router.stack.find((layer: any) => layer.route?.path === "/additional-network-rpc" && layer.route.methods.put)?.route;
+    expect(route).toBeTruthy();
+    const invoke = async (role?: string) => {
+      let status = 200;
+      let payload: any;
+      const res = { status: (code: number) => { status = code; return res; }, json: (data: unknown) => { payload = data; }, setHeader: vi.fn() };
+      const req = { body, query: {}, admin: role ? { role, walletAddress: "0x6422D12BFADdEE5142BFaD21b3006a74D09017B1" } : undefined, log: { error: vi.fn() } };
+      for (const layer of route.stack) {
+        let nextCalled = false;
+        await layer.handle(req, res, () => { nextCalled = true; });
+        if (!nextCalled) break;
+      }
+      return { status, payload };
+    };
+    expect((await invoke("user")).status).toBe(403);
+    expect(store.size).toBe(0);
+    expect((await invoke("admin")).status).toBe(200);
+    expect(store.get("additional_network_rpc_settings")?.value).toContain("bsc-mainnet");
   });
 });

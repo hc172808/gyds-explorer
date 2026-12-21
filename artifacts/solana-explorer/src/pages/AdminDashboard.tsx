@@ -41,6 +41,7 @@ import { Switch } from "@/components/ui/switch";
 import { fetchAutoUpdateSettings, saveAutoUpdateSettings, type AutoUpdateSettings } from "@/lib/systemSettingsApi";
 import RpcStatusPanel from "@/components/RpcStatusPanel";
 import WalletRpcSettings from "@/components/WalletRpcSettings";
+import AdditionalNetworkRpcSettings from "@/components/AdditionalNetworkRpcSettings";
 import { BrowserProvider, Contract, JsonRpcProvider, formatUnits, isAddress, parseUnits } from "ethers";
 import { GYDS_CHAIN_HEX, GYDS_CHAIN_ID } from "@/lib/useTokenDeploy";
 import TGYD_TEST_TOKEN_SOURCE from "@/lib/TGYDTestToken.sol?raw";
@@ -262,6 +263,7 @@ ${configuredNodes.map((node) => [
     <div className="space-y-5">
       <RpcStatusPanel />
       <WalletRpcSettings />
+      <AdditionalNetworkRpcSettings />
 
       {/* RPC Endpoints */}
       <div className="bg-card border border-border rounded-xl p-5">

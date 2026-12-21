@@ -31,9 +31,36 @@ export async function saveWalletRpcSettings(input: WalletRpcSettings): Promise<W
   const response = await fetch(`${API_BASE}/system/wallet-rpc`, {
     method: "PUT", headers: authHeaders(), body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(await parseError(response, "Could not save wallet RPC settings"));
+  if (!response.ok) throw new Error(await parseError(response, "Could not save admin wallet RPC settings"));
   return response.json();
 }
+
+export type AdditionalNetworkRpcFamily = "evm" | "solana" | "other";
+
+export interface AdditionalNetworkRpcSetting {
+  id: string;
+  name: string;
+  family: AdditionalNetworkRpcFamily;
+  networkId: string;
+  rpcUrls: string[];
+}
+
+export async function fetchAdditionalNetworkRpcSettings(): Promise<AdditionalNetworkRpcSetting[]> {
+  const response = await fetch(`${API_BASE}/system/additional-network-rpc`, { cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Could not load additional network RPC settings"));
+  const result = await response.json() as { networks: AdditionalNetworkRpcSetting[] };
+  return result.networks;
+}
+
+export async function saveAdditionalNetworkRpcSettings(networks: AdditionalNetworkRpcSetting[]): Promise<AdditionalNetworkRpcSetting[]> {
+  const response = await fetch(`${API_BASE}/system/additional-network-rpc`, {
+    method: "PUT", headers: authHeaders(), body: JSON.stringify({ networks }),
+  });
+  if (!response.ok) throw new Error(await parseError(response, "Could not save additional network RPC settings"));
+  const result = await response.json() as { networks: AdditionalNetworkRpcSetting[] };
+  return result.networks;
+}
+
 
 export type NetworkNodeType = "main" | "full" | "lite" | "rpc" | "boost" | "validator" | "boot";
 

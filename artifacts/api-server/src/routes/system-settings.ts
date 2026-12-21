@@ -18,6 +18,7 @@ const AUTO_UPDATE_SCHEDULE = "15th of each month at 03:00";
 const AUTO_UPDATE_TIME_ZONE = "America/Guyana";
 const AUTO_UPDATE_TIMER_FILE = "/etc/systemd/system/gyds-explorer-auto-update.timer";
 const MAINNET_DEX_KEY = "mainnet_dex_config";
+const ADDITIONAL_NETWORK_RPC_KEY = "additional_network_rpc_settings";
 const TESTNET_FAUCET_AMOUNT_KEY = "testnet_faucet_native_amount";
 const MAINNET_CHAIN_ID = 198282;
 const GYD_COLLATERAL_DRAFT_KEY = "gyd_collateral_oracle_draft";
@@ -291,6 +292,75 @@ router.put("/wallet-rpc", requireAdmin, async (req: AdminRequest, res) => {
   } catch (err) {
     req.log.error({ err }, "Save wallet RPC settings error");
     res.status(500).json({ error: "Could not save wallet RPC settings." });
+  }
+});
+
+export interface AdditionalNetworkRpcSetting {
+  id: string;
+  name: string;
+  family: "evm" | "solana" | "other";
+  networkId: string;
+  rpcUrls: string[];
+}
+
+export function validateAdditionalNetworkRpcSettings(value: unknown): AdditionalNetworkRpcSetting[] {
+  if (!Array.isArray(value) || value.length > 50) {
+    throw new Error("Add no more than 50 network RPC configurations.");
+  }
+  const seen = new Set<string>();
+  return value.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error("Each network configuration must be an object.");
+    }
+    const input = entry as Record<string, unknown>;
+    const id = typeof input.id === "string" ? input.id.trim().toLowerCase() : "";
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) || id.length > 64) {
+      throw new Error("Network IDs must use lowercase letters, numbers, and hyphens.");
+    }
+    if (!name || name.length > 80) throw new Error("Network names must be 1–80 characters.");
+    if (seen.has(id)) throw new Error(`Network ID “${id}” is duplicated.`);
+    seen.add(id);
+    if (input.family !== "evm" && input.family !== "solana" && input.family !== "other") {
+      throw new Error(`Choose a supported network family for ${name}.`);
+    }
+    const networkId = typeof input.networkId === "string" ? input.networkId.trim() : "";
+    if (networkId.length > 100) throw new Error(`Network identifier for ${name} is too long.`);
+    if (input.family === "evm" && networkId && !/^[1-9]\d{0,19}$/.test(networkId)) {
+      throw new Error(`EVM chain ID for ${name} must be a positive integer.`);
+    }
+    return { id, name, family: input.family, networkId, rpcUrls: validateWalletRpcUrls(input.rpcUrls) };
+  });
+}
+
+router.get("/additional-network-rpc", requireFeatureEnabled("wallet"), async (req, res) => {
+  try {
+    const value = await readSetting(ADDITIONAL_NETWORK_RPC_KEY);
+    const settings = validateAdditionalNetworkRpcSettings(value ? JSON.parse(value) : []);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ networks: settings });
+  } catch (err) {
+    req.log.error({ err }, "Read additional network RPC settings error");
+    res.status(500).json({ error: "Could not load additional network RPC settings." });
+  }
+});
+
+router.put("/additional-network-rpc", requireAdmin, async (req: AdminRequest, res) => {
+  let networks: AdditionalNetworkRpcSetting[];
+  try { networks = validateAdditionalNetworkRpcSettings(req.body?.networks); }
+  catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Invalid network RPC settings." });
+    return;
+  }
+  try {
+    const values = { value: JSON.stringify(networks), updatedAt: new Date(), updatedBy: req.admin!.walletAddress };
+    await db.insert(systemSettingsTable).values({ key: ADDITIONAL_NETWORK_RPC_KEY, ...values })
+      .onConflictDoUpdate({ target: systemSettingsTable.key, set: values });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ networks });
+  } catch (err) {
+    req.log.error({ err }, "Save additional network RPC settings error");
+    res.status(500).json({ error: "Could not save additional network RPC settings." });
   }
 });
 
