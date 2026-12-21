@@ -33,3 +33,14 @@ test("manual update installs the scheduler and the API detects the installed tim
   assert.match(files.api, /if \(!isAutoUpdateSchedulerInstalled\(\)\)/);
   assert.doesNotMatch(files.api, /AUTO_UPDATE_SCHEDULER_AVAILABLE/);
 });
+
+test("application updates always install, rebuild, restart, and check service health", () => {
+  assert.doesNotMatch(files.updateScript, /--skip-deps|--skip-build|--no-restart/);
+  assert.match(files.updateScript, /npm install --legacy-peer-deps/);
+  assert.match(files.updateScript, /npm run build --workspace=@workspace\/solana-explorer/);
+  assert.match(files.updateScript, /npm run build --workspace=@workspace\/api-server/);
+  assert.match(files.updateScript, /pm2 restart gyds-api --update-env/);
+  assert.match(files.updateScript, /nginx -t \|\| err/);
+  assert.match(files.updateScript, /\$\{HEALTH_CHECK\}.*\|\| err/s);
+  assert.doesNotMatch(files.updateScript, /Skipping frontend build|Skipping service restart/);
+});
