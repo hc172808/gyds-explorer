@@ -10,6 +10,14 @@
  */
 import type { NetworkType } from "./networkConfig";
 
+const configuredGydsLaunchPrice = import.meta.env.VITE_GYDS_INITIAL_PRICE_USD?.trim();
+export const GYDS_INITIAL_PRICE_USD = configuredGydsLaunchPrice
+  && /^\d+(?:\.\d+)?$/.test(configuredGydsLaunchPrice)
+  && Number.isFinite(Number(configuredGydsLaunchPrice))
+  && Number(configuredGydsLaunchPrice) > 0
+  ? configuredGydsLaunchPrice
+  : "0.0001";
+
 export interface NativeCoin {
   symbol: string;
   name: string;

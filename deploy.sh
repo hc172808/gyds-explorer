@@ -721,16 +721,18 @@ VITE_FEATURE_GATE_URL=/api
 VITE_NATIVE_COIN_NAME=GYDSChain
 VITE_NATIVE_COIN_SYMBOL=GYDS
 VITE_NATIVE_COIN_DECIMALS=18
-VITE_NATIVE_COIN_LOGO_URL=/assets/gyds-logo.svg
+# Display-only launch reference; not a live market price or protocol oracle input.
+VITE_GYDS_INITIAL_PRICE_USD=0.0001
+VITE_NATIVE_COIN_LOGO_URL=/assets/gyds-logo.png
 VITE_EXPLORER_URL=${BASE_URL}
 # Set this to the deployed GYD token contract before "Add GYD to wallet" can work.
 VITE_GYD_TOKEN_ADDRESS=${GYD_TOKEN_ADDRESS:-}
 VITE_GYD_SYMBOL=GYD
 VITE_GYD_DECIMALS=6
-VITE_GYD_LOGO_URL=/assets/gyd-logo.svg
+VITE_GYD_LOGO_URL=/assets/gyd-logo.png
 # Optional Testnet token metadata; do not set before verifying the Testnet deployment.
 VITE_TGYD_TOKEN_ADDRESS=${TGYD_TOKEN_ADDRESS:-}
-VITE_TGYD_LOGO_URL=/assets/gyd-logo.svg
+VITE_TGYD_LOGO_URL=/assets/gyd-logo.png
 
 # ---------- Optional ----------
 API_RATE_LIMIT=100

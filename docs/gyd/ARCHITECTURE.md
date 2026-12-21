@@ -27,7 +27,9 @@ Emergency pauser -> halt; Timelock -> recovery
 
 `CollateralVault` now pulls user-approved deposits through the controller and checks exact token balance deltas, tracks accounted amounts per token, and permits only the immutable controller to release registry-approved collateral. It uses SafeERC20, reentrancy protection, emergency pause/resume controls and operation-id replay protection. Fee-on-transfer and rebasing behavior is rejected; donations are not automatically attributed, and surplus reconciliation is controller-only while paused. This is custody accounting only: the vault does not determine reserve value or authorize GYD minting without a controller enforcing all protocol checks.
 
-Oracle router, controller, risk manager, reserve accounting, protocol indexing and GYD pages remain pending. Do not connect the existing unrestricted token-deployment mint flow to the new protocol.
+`OracleRouter` reads Chainlink V3-compatible feeds selected by the registry, validates positive answers, feed decimals, round integrity, timestamp freshness and USD-18 normalization. Timelocked per-asset policies cap movement from the last accepted reference; outliers trip a persistent circuit breaker, with timelock-only reviewed recovery. Feed authenticity, quote denomination and deployment availability remain governance verification responsibilities; no live Mainnet feeds are configured. The requested `GYDS = $0.0001` value is shown only as a launch reference in the explorer and is never used as an oracle fallback, reserve valuation or settlement price.
+
+Controller, risk manager, reserve accounting, protocol indexing and GYD pages remain pending. Do not connect the existing unrestricted token-deployment mint flow to the new protocol.
 
 ## Security boundaries
 

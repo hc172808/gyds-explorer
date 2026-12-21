@@ -6,7 +6,7 @@ const solc = require('solc');
 const ganache = require('ganache');
 const { BrowserProvider, ContractFactory, MaxUint256 } = require('ethers');
 const root = path.resolve(__dirname, '../..');
-let rpc, provider, governance, user, pauser, controller, vaultController, token, math, registry, vault, mockCollateral, feeCollateral, mockFeed, compiled;
+let rpc, provider, governance, user, pauser, controller, vaultController, token, math, registry, vault, oracle, mockCollateral, feeCollateral, mockFeed, compiled;
 const U = 10n ** 18n;
 const G = 10n ** 6n;
 const harness = `// SPDX-License-Identifier: MIT
@@ -15,6 +15,7 @@ import {GYDToken} from "contracts/gyd/GYDToken.sol";
 import {ReserveMath} from "contracts/gyd/ReserveMath.sol";
 import {CollateralRegistry} from "contracts/gyd/CollateralRegistry.sol";
 import {CollateralVault} from "contracts/gyd/CollateralVault.sol";
+import {OracleRouter} from "contracts/gyd/OracleRouter.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 // TEST ONLY: deliberately bypasses production controller reserve checks.
 contract ControllerHarness {
@@ -23,6 +24,9 @@ contract ControllerHarness {
  function vaultWithdraw(CollateralVault v,address token,address to,uint256 amount,bytes32 id) external { v.withdraw(token,to,amount,id); }
  function reconcile(CollateralVault v,address token) external { v.reconcileSurplus(token); }
  function unpauseVault(CollateralVault v) external { v.unpause(); }
+ function configureOracle(OracleRouter o,address token,uint32 maxAge,uint16 deviation) external { o.setPolicy(token,maxAge,deviation); }
+ function clearOracleBreaker(OracleRouter o,address token,uint256 reviewedPrice) external { o.clearCircuitBreaker(token,reviewedPrice); }
+ function unpauseOracle(OracleRouter o) external { o.unpause(); }
  function mint(GYDToken t,address to,uint256 amount) external { t.mint(to,amount); }
  function burn(GYDToken t,address from,uint256 amount) external { t.burnFrom(from,amount); }
  function register(CollateralRegistry r,string calldata name,string calldata symbol,address token,address feed,uint8 d,uint16 h,uint16 a,uint256 dep,uint256 mintLimit) external { r.registerCollateral(name,symbol,token,feed,d,h,a,dep,mintLimit); }
@@ -47,7 +51,16 @@ contract FeeOnTransferCollateral is ERC20 {
   return true;
  }
 }
-contract MockPriceFeed {}
+contract MockPriceFeed {
+ uint8 public decimals=8;
+ uint80 public roundId=1;
+ int256 public answer=10000;
+ uint256 public updatedAt=block.timestamp;
+ uint80 public answeredInRound=1;
+ function latestRoundData() external view returns(uint80,int256,uint256,uint256,uint80) { return (roundId,answer,updatedAt,updatedAt,answeredInRound); }
+ function setRoundData(int256 nextAnswer,uint256 timestamp,uint80 nextRound,uint80 answeredRound) external { answer=nextAnswer; updatedAt=timestamp; roundId=nextRound; answeredInRound=answeredRound; }
+ function setDecimals(uint8 nextDecimals) external { decimals=nextDecimals; }
+}
 contract MathHarness {
  function value(uint256 b,uint8 d,uint256 p,uint256 h) external pure returns(uint256){return ReserveMath.riskAdjustedValue(b,d,p,h);}
  function capacity(uint256 r,uint256 l,uint256 s,uint256 t) external pure returns(uint256){return ReserveMath.mintCapacity(r,l,s,t);}
@@ -55,7 +68,7 @@ contract MathHarness {
  function redeem(uint256 a,uint8 d,uint256 p,uint256 f) external pure returns(uint256){return ReserveMath.redemptionOutput(a,d,p,f);}
 }`;
 before(async () => {
- const sources = Object.fromEntries(['GYDToken.sol', 'ReserveMath.sol', 'CollateralRegistry.sol', 'CollateralVault.sol'].map(n => [`contracts/gyd/${n}`, {content:fs.readFileSync(path.join(root,'contracts/gyd',n),'utf8')} ]));
+ const sources = Object.fromEntries(['GYDToken.sol', 'ReserveMath.sol', 'CollateralRegistry.sol', 'CollateralVault.sol', 'OracleRouter.sol'].map(n => [`contracts/gyd/${n}`, {content:fs.readFileSync(path.join(root,'contracts/gyd',n),'utf8')} ]));
  sources['Harness.sol'] = {content:harness};
  compiled = JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources,settings:{evmVersion:'paris',optimizer:{enabled:true,runs:200},outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}}), {import: n => { try { return {contents:fs.readFileSync(require.resolve(n,{paths:[root]}),'utf8')}; } catch {return {error:`Missing import ${n}`};} }}));
  assert.deepEqual((compiled.errors || []).filter(e=>e.severity==='error'), [], 'Solidity compile errors');
@@ -71,6 +84,7 @@ before(async () => {
  feeCollateral = await deploy('Harness.sol','FeeOnTransferCollateral',governance,[]);
  mockFeed = await deploy('Harness.sol','MockPriceFeed',governance,[]);
  vault = await deploy('contracts/gyd/CollateralVault.sol','CollateralVault',governance,[await registry.getAddress(),await vaultController.getAddress(),await controller.getAddress(),await pauser.getAddress()]);
+ oracle = await deploy('contracts/gyd/OracleRouter.sol','OracleRouter',governance,[await registry.getAddress(),await controller.getAddress(),await pauser.getAddress()]);
 });
 after(async () => {if(provider) provider.destroy(); if(rpc) await rpc.disconnect();});
 async function deploy(file,name,signer,args){ const a=compiled.contracts[file][name]; const c=await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,signer).deploy(...args); await c.waitForDeployment(); return c; }
@@ -262,4 +276,48 @@ test('vault pauses custody, rejects untracked donations, and requires paused exp
  await sent(controller.unpauseVault(vault));
  await sent(vaultController.vaultWithdraw(vault.target,mockCollateral.target,userAddress,25n*G,'0x'+'88'.repeat(32)));
  assert.equal(await vault.accountedBalance(mockCollateral.target),50n*G+10n);
+});
+test('OracleRouter normalizes fresh feed price to USD-18 and enforces bounded movement',async()=>{
+ await controller.configureOracle(oracle.target,mockCollateral.target,3600,500);
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await sent(oracle.connect(user).acceptPrice(mockCollateral.target));
+ let [price,updatedAt]=await oracle.getPriceUsd18(mockCollateral.target);
+ assert.equal(price,10n**14n);
+ assert.ok(updatedAt>0n);
+ let latest=await provider.getBlock('latest');
+ await sent(mockFeed.setRoundData(10500,BigInt(latest.timestamp),2,2));
+ await sent(oracle.connect(user).acceptPrice(mockCollateral.target));
+ [price]=await oracle.getPriceUsd18(mockCollateral.target);
+ assert.equal(price,10500n*10n**10n);
+ latest=await provider.getBlock('latest');
+ await sent(mockFeed.setRoundData(12000,BigInt(latest.timestamp),3,3));
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await sent(oracle.connect(user).acceptPrice(mockCollateral.target));
+ assert.equal((await oracle.policies(mockCollateral.target)).circuitBroken,true);
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await controller.clearOracleBreaker(oracle.target,mockCollateral.target,12000n*10n**10n);
+ assert.equal((await oracle.policies(mockCollateral.target)).circuitBroken,false);
+ [price]=await oracle.getPriceUsd18(mockCollateral.target);
+ assert.equal(price,12000n*10n**10n);
+});
+test('OracleRouter rejects stale, nonpositive, malformed and over-precision feed data',async()=>{
+ const policy=await oracle.policies(mockCollateral.target);
+ assert.equal(policy.configured,true);
+ let latest=await provider.getBlock('latest');
+ await sent(mockFeed.setRoundData(12000,BigInt(latest.timestamp)-3601n,4,4));
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await assert.rejects(oracle.connect(user).acceptPrice(mockCollateral.target));
+ latest=await provider.getBlock('latest');
+ await sent(mockFeed.setRoundData(0,BigInt(latest.timestamp),5,5));
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ latest=await provider.getBlock('latest');
+ await sent(mockFeed.setRoundData(12000,BigInt(latest.timestamp),6,5));
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await sent(mockFeed.setDecimals(19));
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await assert.rejects(oracle.connect(user).pause());
+ await sent(oracle.connect(pauser).pause());
+ await assert.rejects(oracle.getPriceUsd18(mockCollateral.target));
+ await assert.rejects(oracle.connect(pauser).unpause());
+ await sent(controller.unpauseOracle(oracle));
 });

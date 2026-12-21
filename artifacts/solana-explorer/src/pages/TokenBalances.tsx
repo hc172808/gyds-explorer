@@ -21,7 +21,7 @@ function defaultCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSettin
       name: native.name,
       decimals: native.decimals,
       contractAddress: null,
-      logoUrl: native.symbol === "TGYDS" ? "/assets/gyds-logo.svg" : "/assets/gyds-logo.svg",
+      logoUrl: "/assets/gyds-logo.png",
       description: native.description,
     },
     ...(token ? [{
@@ -29,7 +29,7 @@ function defaultCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSettin
       name: token.name,
       decimals: token.decimals,
       contractAddress: null,
-      logoUrl: token.symbol === "TGYD" ? "/assets/gyd-logo.svg" : "/assets/gyd-logo.svg",
+      logoUrl: "/assets/gyd-logo.png",
       description: token.description,
     }] : []),
   ];

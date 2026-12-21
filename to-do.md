@@ -28,6 +28,7 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 
 ## 5. Market analytics
 - [!] Integrate a provider or actual trading venue that lists these tokens; awaiting the owner's provider/venue details.
+- [x] For native Mainnet GYDS, show the requested `$0.0001 USD` launch reference as a clearly labeled display-only fallback; a configured live market quote takes precedence automatically.
 - [!] Once connected, show price, 24-hour change, market cap, volume and historical price/volume/market-cap charts with 24H, 7D, 1M, 3M, 1Y, ALL filters. Show honest unavailable states until real data exists.
 
 ## 6. Holder analytics and tokenomics
@@ -36,6 +37,8 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 
 ## 7. Verification and rollout
 - [x] Add and run focused tests for chain identity, contract validation, decimals, transfer classification and send rules (16 token-detail tests pass).
-- [!] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers. Supply navigation and the missing-node fallback were checked at 369×509 and 1280×800; no readable production genesis file is available in this preview, and wallet-confirmed ERC-20 success remains unverified until a deployed address and wallet RPC are available.
+- [!] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers. Supply navigation and the missing-node fallback were checked at 369×509 and 1280×800; the native Mainnet GYDS details route now also renders the `$0.0001 USD` display-only fallback. No readable production genesis file is available in this preview, and wallet-confirmed ERC-20 success remains unverified until a deployed address and wallet RPC are available.
+- [x] Root type-check passes; `npm run test:gyd` passes all 23 local protocol tests, including OracleRouter and CollateralVault.
+- [!] The explorer test suite has 67 passing tests; two API/database-dependent suites could not load because `DATABASE_URL` is not configured in this workspace.
 - [!] Verify real deployed token contracts on Mainnet chain ID 198282 once a working RPC and deployed token address are available. Mocked checks are not live-chain verification.
 - [!] Deploy updated explorer/API code to the separate production server and verify wallet-signed sends there; production host access and wallet approval are not available here.

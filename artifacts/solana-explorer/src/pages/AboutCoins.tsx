@@ -18,7 +18,7 @@ function fallbackCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSetti
       name: native.name,
       decimals: native.decimals,
       contractAddress: null,
-      logoUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || "/assets/gyds-logo.svg",
+      logoUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || "/assets/gyds-logo.png",
       description: native.description,
     },
     ...(token ? [{
@@ -26,7 +26,7 @@ function fallbackCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSetti
       name: token.name,
       decimals: configuredToken?.decimals ?? token.decimals,
       contractAddress: configuredToken?.address || null,
-      logoUrl: configuredToken?.image || import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.svg",
+      logoUrl: configuredToken?.image || import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.png",
       description: token.description,
     }] : []),
   ];
@@ -119,7 +119,7 @@ export default function AboutCoins() {
           {coins.map((coin) => (
             <article key={coin.symbol} className="rounded-2xl border border-border bg-card p-6 glow-card">
               <div className="flex items-start gap-4">
-                <img src={coin.logoUrl || "/assets/gyds-logo.svg"} alt="" className="h-14 w-14 rounded-2xl border border-border bg-secondary object-cover" />
+                <img src={coin.logoUrl || "/assets/gyds-logo.png"} alt="" className="h-14 w-14 rounded-2xl border border-border bg-secondary object-cover" />
                 <div>
                   <p className="text-xs uppercase tracking-[0.2em] text-primary">{coin.symbol}</p>
                   <h2 className="mt-1 text-2xl font-semibold">{coin.contractAddress || coin.symbol === nativeCoin.symbol || coin.symbol === tokenCoin?.symbol ? <Link to={`/tokens/${coin.contractAddress || (coin.symbol === nativeCoin.symbol ? "native" : coin.symbol.toLowerCase())}`} className="hover:text-primary">{coin.name}</Link> : coin.name}</h2>

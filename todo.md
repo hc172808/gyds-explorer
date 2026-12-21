@@ -912,10 +912,8 @@ one server with separate services, data directories, and ports. Keep staging
   - GYDSChain network/native coin logo.
   - GYD token logo.
   - Light and dark backgrounds if a registry requires them.
-- [ ] Export registry-compatible logo files:
-  - Square dimensions, crisp edges, and no accidental transparent padding.
-  - PNG and SVG versions where accepted; retain a PNG fallback.
-  - Consistent colors and branding across explorer, wallet prompts, and lists.
+- [x] Export compact wallet-compatible PNG fallbacks: 256×256, transparent, and under 100 KB; keep existing SVG logos for scalable explorer rendering.
+- [ ] Submit GYDSChain and GYD logos to Trust Wallet's official registry process after confirming chain eligibility and the verified GYD contract address. Passing `iconUrls` / `wallet_watchAsset` images alone does not publish an asset in Trust Wallet.
 - [ ] Host immutable public HTTPS logo URLs on a reliable domain or CDN. Do
       not use localhost, a Replit preview URL, an expiring URL, or a URL that
       requires authentication.
@@ -1237,18 +1235,18 @@ protocol balances have been erased.
 ## 25A. Support purchases with ETH, SOL, and other payment assets
 
 - [ ] Define the initial GYDS launch price as:
-  - `1 GYDS = $0.00001 USD` at the approved launch sale, equivalent to
-        `100,000 GYDS per $1 USD` before fees.
+  - `1 GYDS = $0.0001 USD` as the requested initial launch reference, equivalent to
+        `10,000 GYDS per $1 USD` before fees.
   - Treat this as an initial sale/quote parameter, not a guaranteed market
         price, exchange rate, profit, or permanent USD value.
   - Require admin approval, effective timestamp, supply allocation, sale
         window, minimum purchase, maximum purchase, and pause state.
 - [ ] Store the authoritative launch price and quote logic server-side or in
       an approved sale contract. Do not rely on a browser-only
-      `VITE_GYDS_INITIAL_PRICE_USD` value to calculate or settle purchases.
+      `VITE_GYDS_INITIAL_PRICE_USD` value to calculate or settle purchases. This display-only launch reference does not authorize pricing, reserve valuation or settlement.
 - [ ] Add a public display-only configuration entry to `.env.example` if
       needed:
-      `VITE_GYDS_INITIAL_PRICE_USD=0.00001`
+      `VITE_GYDS_INITIAL_PRICE_USD=0.0001`
       and label it clearly as launch metadata until the authoritative sale
       mechanism exists.
 - [ ] Support payment assets by their native network, not by symbol alone:
@@ -1737,7 +1735,7 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 ## Stage 3 — Registry, custody and pricing
 - [x] Add and test `contracts/gyd/CollateralRegistry.sol`: approved name/symbol/address/current chain/decimals/feed/haircut/allocation/deposit/mint limits; disabled-by-default deposits/redemptions; role-controlled configuration requiring a nonzero-delay timelock interface; emergency suspension by a separate pauser; timelock-only resumption. Registration verifies contract code and local chain identity, not asset/feed authenticity or backing. Configuration still requires a genuine reviewed asset/feed and an actual OpenZeppelin TimelockController; aggregate exposure enforcement is deferred to RiskManager.
 - [x] Add and test `contracts/gyd/CollateralVault.sol`: exact received-balance accounting, SafeERC20, reentrancy protection, controller-only deposits/withdrawals, redemption registry checks, operation-ID replay protection, emergency pause and timelocked recovery. Fee-on-transfer/rebasing behavior is unsupported and fails closed; unsolicited surplus requires explicit reconciliation while paused. Local adversarial simulations verify unauthorized calls, caps, donation mismatch, pause and fee-on-transfer rejection.
-- [ ] OracleRouter.sol: adapters, positive normalized prices, timestamp/freshness checks, feed-decimal validation, deviation limits, circuit breakers and fail-closed behavior. Do not hardcode collateral to $1.
+- [x] Add and test `contracts/gyd/OracleRouter.sol`: Chainlink V3-compatible feed adapter, positive USD-18 prices, timestamp/round freshness checks, decimal validation, per-asset deviation limits, persistent circuit breaker, and timelocked policy/recovery. No fixed price fallback; no live GYDSchain feeds are configured or assumed.
 - [!] Register genuine USDC/USDT/DAI only after owner supplies verified GYDSchain collateral addresses and authenticity/backing evidence. External-chain assets need secured bridge/custody verification first.
 - [!] Configure live oracle adapters only after verified feed/provider availability is established; Chainlink availability on 198282 is not assumed.
 
@@ -1785,6 +1783,9 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 
 ### Implementation update — 2026-12-21
 - [x] Implemented and tested the initial same-chain GYD collateral registry with disabled-by-default operation flags, role-separated timelock configuration/emergency pause, risk metadata and per-asset caps. `npm run test:gyd` passed all 18 tests at that milestone.
-- [x] Implemented and tested `CollateralVault` exact-transfer custody, per-token accounted balances, controller-only deposit/withdraw paths, pause/recovery controls, duplicate-operation rejection, and paused surplus reconciliation. The focused GYD suite now passes all 21 tests.
+- [x] Implemented and tested `CollateralVault` exact-transfer custody, per-token accounted balances, controller-only deposit/withdraw paths, pause/recovery controls, duplicate-operation rejection, and paused surplus reconciliation.
+- [x] Implemented and tested `OracleRouter` Chainlink V3-compatible feed reads, positive USD-18 normalization, feed/timestamp/round validation, deviation limits, circuit-breaker trip, and timelock reset. The focused GYD suite now passes all 23 tests.
+- [x] Set the requested GYDS launch reference to `$0.0001` (10,000 GYDS/USD) as display-only metadata; it is not used as a live price or sale settlement input.
+- [!] Wallet-compatible PNGs are locally configured at public logo paths, but the Trust Wallet chain/token registry submission remains pending; no registered GYD contract address or acceptance is recorded.
 - [!] Tests use local mock token/feed/timelock-interface contracts; they do not validate a production TimelockController deployment, collateral authenticity, oracle quality, aggregate risk enforcement, custody or solvency. No deployment or on-chain configuration was performed.
 - [ ] Future separate multi-network liquidity-pool work: Ethereum EVM first, then Solana/other networks as requested. This is distinct from the GYD collateral registry; do not treat bridged or remote assets as local collateral without a separately reviewed trust/bridge design.
