@@ -10,6 +10,9 @@ vi.mock("../../../../api-server/src/middlewares/requireAdmin", () => ({ requireA
   if (!["admin", "founder"].includes(req.admin.role)) { res.status(403).json({ error: "Admin access required" }); return; }
   next();
 } }));
+vi.mock("../../../../api-server/src/middlewares/requireFeatureEnabled", () => ({
+  requireFeatureEnabled: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+}));
 import router, { validateWalletRpcUrls } from "../../../../api-server/src/routes/system-settings";
 
 async function request(method: "get" | "put", body?: unknown, role?: string) {

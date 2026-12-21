@@ -7,7 +7,7 @@ import {
   Coins, Plus, ExternalLink, ChevronDown, ChevronUp, Zap, AlertCircle,
   CalendarClock, Clock3, ArrowDownUp,
 } from "lucide-react";
-import { useTokenDeploy, fetchTokenBalances, type DeployResult } from "@/lib/useTokenDeploy";
+import { useTokenDeploy, fetchTokenBalances, estimateTokenDeploymentFee, getTokenDeploymentNetworkError, type DeployParams, type DeployResult } from "@/lib/useTokenDeploy";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +44,7 @@ import WalletRpcSettings from "@/components/WalletRpcSettings";
 import { BrowserProvider, Contract, JsonRpcProvider, formatUnits, isAddress, parseUnits } from "ethers";
 import { GYDS_CHAIN_HEX, GYDS_CHAIN_ID } from "@/lib/useTokenDeploy";
 import TGYD_TEST_TOKEN_SOURCE from "@/lib/TGYDTestToken.sol?raw";
+import GYDS_TOKEN_SOURCE from "@/lib/GYDSToken.sol?raw";
 import { getNativeCoinForNetwork } from "@/lib/coins";
 import { getEthereumProviderForAccount, switchToGydsNetwork } from "@/lib/wallet";
 import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@/lib/networkConfig";
@@ -840,82 +841,7 @@ function AdminWalletsTab() {
 }
 
 // ── Tokens Tab ────────────────────────────────────────────────────────────────
-const SOLIDITY_TEMPLATE = (name: string, symbol: string, decimals: number, supply: string, mintable: boolean) => `// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
 
-contract ${name.replace(/\s+/g, "")}Token {
-    string  public name     = "${name}";
-    string  public symbol   = "${symbol}";
-    uint8   public decimals = ${decimals};
-    uint256 public totalSupply;
-    address public owner;
-    bool    public mintable = ${mintable};
-
-    mapping(address => uint256) public balanceOf;
-    mapping(address => mapping(address => uint256)) public allowance;
-
-    event Transfer(address indexed from, address indexed to, uint256 value);
-    event Approval(address indexed owner, address indexed spender, uint256 value);
-    event Mint(address indexed to, uint256 amount);
-
-    modifier onlyOwner() { require(msg.sender == owner, "Not owner"); _; }
-
-    constructor() {
-        owner = msg.sender;
-        uint256 raw = ${supply} * (10 ** uint256(decimals));
-        totalSupply           = raw;
-        balanceOf[msg.sender] = raw;
-        emit Transfer(address(0), msg.sender, raw);
-    }
-
-    function transfer(address to, uint256 amount) public returns (bool) {
-        require(balanceOf[msg.sender] >= amount, "Insufficient balance");
-        balanceOf[msg.sender] -= amount;
-        balanceOf[to]         += amount;
-        emit Transfer(msg.sender, to, amount);
-        return true;
-    }
-    function approve(address spender, uint256 amount) public returns (bool) {
-        allowance[msg.sender][spender] = amount;
-        emit Approval(msg.sender, spender, amount);
-        return true;
-    }
-    function transferFrom(address from, address to, uint256 amount) public returns (bool) {
-        require(balanceOf[from] >= amount, "Insufficient balance");
-        require(allowance[from][msg.sender] >= amount, "Insufficient allowance");
-        allowance[from][msg.sender] -= amount;
-        balanceOf[from] -= amount;
-        balanceOf[to]   += amount;
-        emit Transfer(from, to, amount);
-        return true;
-    }${mintable ? `
-    function mint(address to, uint256 amount) public onlyOwner {
-        require(mintable, "Token is not mintable");
-        uint256 raw = amount * (10 ** uint256(decimals));
-        totalSupply   += raw;
-        balanceOf[to] += raw;
-        emit Mint(to, raw);
-        emit Transfer(address(0), to, raw);
-    }
-    function mintRaw(address to, uint256 rawAmount) public onlyOwner {
-        require(mintable, "Token is not mintable");
-        require(to != address(0), "Mint to zero address");
-        require(rawAmount > 0, "Amount must be greater than zero");
-        totalSupply   += rawAmount;
-        balanceOf[to] += rawAmount;
-        emit Mint(to, rawAmount);
-        emit Transfer(address(0), to, rawAmount);
-    }
-    function supportsRawMint() public pure returns (bool) {
-        return true;
-    }` : ""}
-    function burn(uint256 amount) public {
-        require(balanceOf[msg.sender] >= amount, "Insufficient balance");
-        balanceOf[msg.sender] -= amount;
-        totalSupply           -= amount;
-        emit Transfer(msg.sender, address(0), amount);
-    }
-}`;
 
 interface DeployedToken {
   address: string;
@@ -924,7 +850,18 @@ interface DeployedToken {
   supply: string;
   decimals: number;
   deployedAt: string;
+  transactionHash?: string;
+  deployerAddress?: string;
+  deploymentBlock?: number | null;
+  sourceVerificationStatus?: "unverified";
+  description?: string;
+  category?: string;
+  logoUrl?: string | null;
 }
+
+type TokenMetadata = { description: string; category: string; logoUrl: string | null };
+
+const TOKEN_CATEGORIES = ["Currency", "Community", "DeFi", "Gaming", "Infrastructure", "Other"] as const;
 
 const GYD_ADMIN_ABI = [
   "function symbol() view returns (string)",
@@ -1208,7 +1145,17 @@ function TokensTab() {
   const [tokenSymbol,   setTokenSymbol]   = useState("MGT");
   const [tokenDecimals, setTokenDecimals] = useState("6");
   const [tokenSupply,   setTokenSupply]   = useState("1000000");
+  const [tokenMaxSupply, setTokenMaxSupply] = useState("1000000");
+  const [tokenDescription, setTokenDescription] = useState("A custom token issued on GYDSChain.");
+  const [tokenCategory, setTokenCategory] = useState<(typeof TOKEN_CATEGORIES)[number]>("Community");
+  const [tokenLogoUrl, setTokenLogoUrl] = useState("");
   const [mintable,      setMintable]      = useState(false);
+  const [pendingTokenMetadata, setPendingTokenMetadata] = useState<TokenMetadata | null>(null);
+  const [pendingDeployment, setPendingDeployment] = useState<DeployParams | null>(null);
+  const [deploymentEstimate, setDeploymentEstimate] = useState<{ gasLimit: string; estimatedNativeFee: string } | null>(null);
+  const [pendingNetwork, setPendingNetwork] = useState<{ networkType: string; chainId: number | null; name: string } | null>(null);
+  const [estimatingDeployment, setEstimatingDeployment] = useState(false);
+  const [confirmingDeployment, setConfirmingDeployment] = useState(false);
   const [showCode,      setShowCode]      = useState(false);
   const [showManual,    setShowManual]    = useState(false);
   const applyTgydPreset = () => {
@@ -1216,6 +1163,7 @@ function TokensTab() {
     setTokenSymbol("TGYD");
     setTokenDecimals("6");
     setTokenSupply("5000");
+    setTokenMaxSupply("1000000");
     setMintable(true);
     toast.success("TGYD Testnet preset applied: 5,000 initial supply, 1,000,000 cap");
   };
@@ -1247,19 +1195,13 @@ function TokensTab() {
 
   const solidityCode = tokenSymbol.trim().toUpperCase() === "TGYD"
     ? TGYD_TEST_TOKEN_SOURCE
-    : SOLIDITY_TEMPLATE(
-        tokenName || "MyToken",
-        tokenSymbol || "MTK",
-        parseInt(tokenDecimals) || 6,
-        tokenSupply || "1000000",
-        mintable,
-      );
+    : GYDS_TOKEN_SOURCE;
 
   const copyText = (text: string, label: string) => {
     navigator.clipboard.writeText(text).then(() => toast.success(`${label} copied!`));
   };
 
-  const saveTokenToRegistry = (result: DeployResult) => {
+  const saveTokenToRegistry = (result: DeployResult, metadata: TokenMetadata) => {
     const entry: DeployedToken = {
       address:    result.contractAddress,
       name:       result.name,
@@ -1267,20 +1209,27 @@ function TokensTab() {
       supply:     result.supply,
       decimals:   result.decimals,
       deployedAt: result.deployedAt,
+      transactionHash: result.txHash,
+      deployerAddress: result.deployer,
+      deploymentBlock: result.deploymentBlock,
+      sourceVerificationStatus: "unverified",
+      description: metadata.description,
+      category: metadata.category,
+      logoUrl: metadata.logoUrl,
     };
     const updated = [entry, ...deployedTokens.filter((t) => t.address !== result.contractAddress)];
     setDeployedTokens(updated);
     localStorage.setItem(tokenStorageKey, JSON.stringify(updated));
   };
 
-  const publishTokenSettings = async (result: DeployResult) => {
+  const publishTokenSettings = async (result: DeployResult, metadata: TokenMetadata) => {
     try {
       await updateCoinSetting(result.symbol, {
         name: result.name,
         decimals: result.decimals,
         contractAddress: result.contractAddress,
-        logoUrl: null,
-        description: `ERC-20 token deployed on GYDSChain. Contract: ${result.contractAddress}`,
+        logoUrl: metadata.logoUrl,
+        description: metadata.description,
       });
       toast.success(`${result.symbol} was added to the shared token catalog`);
     } catch (error) {
@@ -1314,14 +1263,44 @@ function TokensTab() {
       toast.error("Token name and symbol are required.");
       return;
     }
+    if (tokenName.trim().length > 64 || tokenSymbol.trim().length > 10) {
+      toast.error("Token name must be at most 64 characters and symbol at most 10 characters.");
+      return;
+    }
+    const description = tokenDescription.trim();
+    if (!description || description.length > 1000) {
+      toast.error("Add a token description of 1–1,000 characters.");
+      return;
+    }
+    let logoUrl: string | null = null;
+    if (tokenLogoUrl.trim()) {
+      try {
+        const parsedLogoUrl = new URL(tokenLogoUrl.trim());
+        if (parsedLogoUrl.protocol !== "https:" || tokenLogoUrl.trim().length > 2048) throw new Error();
+        logoUrl = parsedLogoUrl.toString();
+      } catch {
+        toast.error("Logo URL must be a public HTTPS image URL under 2,048 characters.");
+        return;
+      }
+    }
+    const metadata: TokenMetadata = { description, category: tokenCategory, logoUrl };
     const symbol = tokenSymbol.trim().toUpperCase();
     if (symbol === "GYD") {
       toast.error("GYD cannot be deployed from the generic token builder. Use the reviewed collateral-backed protocol deployment flow.");
       return;
     }
+    const networkError = getTokenDeploymentNetworkError(symbol, networkType, network.chainId);
+    if (networkError) {
+      toast.error(networkError);
+      return;
+    }
     const isTgyd = symbol === "TGYD";
-    if (!/^\d+$/.test(tokenSupply) || Number(tokenSupply) <= 0) {
+    if (!/^\d+$/.test(tokenSupply) || BigInt(tokenSupply || "0") <= 0n) {
       toast.error("Initial supply must be a positive whole number.");
+      return;
+    }
+    if (mintable && (!/^\d+$/.test(tokenMaxSupply) || BigInt(tokenMaxSupply) < BigInt(tokenSupply) || BigInt(tokenMaxSupply) <= 0n)) {
+      toast.error("Maximum supply must be a whole-token amount at least as large as the initial supply.");
       return;
     }
     const decimals = Number(tokenDecimals);
@@ -1349,24 +1328,68 @@ function TokensTab() {
       toast.error("Connect the configured Testnet admin wallet before deploying TGYD.");
       return;
     }
-    const result = await deploy({
-      name:          tokenName.trim(),
-      symbol:        tokenSymbol.trim(),
+
+    const params: DeployParams = {
+      name: tokenName.trim(),
+      symbol: tokenSymbol.trim(),
       decimals,
       initialSupply: tokenSupply,
       mintable,
-      ...(isTgyd ? { maxSupply: "1000000" } : {}),
+      maxSupply: isTgyd ? "1000000" : mintable ? tokenMaxSupply : tokenSupply,
       expectedDeployer: session.walletAddress,
-    });
-    if (result) {
-      saveTokenToRegistry(result);
-      if (isTgyd) {
-        toast.info("TGYD was saved to the Testnet-only token registry; Mainnet settings were not changed.");
-      } else {
-        await publishTokenSettings(result);
-      }
-      toast.success(`${result.name} (${result.symbol}) deployed at ${result.contractAddress.slice(0, 10)}…`);
+    };
+    setEstimatingDeployment(true);
+    try {
+      const estimate = await estimateTokenDeploymentFee(params, rpcUrl);
+      setDeploymentEstimate(estimate);
+      setPendingTokenMetadata(metadata);
+      setPendingNetwork({ networkType, chainId: network.chainId, name: network.name });
+      setPendingDeployment(params);
+    } catch (error) {
+      toast.error("Could not estimate deployment gas", {
+        description: error instanceof Error ? error.message : "Check the selected GYDS RPC and retry.",
+      });
+    } finally {
+      setEstimatingDeployment(false);
     }
+  };
+
+  const confirmDeployment = async () => {
+    if (!pendingDeployment || !pendingNetwork || !deploymentEstimate || !pendingTokenMetadata) return;
+    const metadata = pendingTokenMetadata;
+    if (pendingNetwork.networkType !== networkType || pendingNetwork.chainId !== network.chainId) {
+      setPendingDeployment(null);
+      setDeploymentEstimate(null);
+      setPendingNetwork(null);
+      setPendingTokenMetadata(null);
+      toast.error("The selected network changed. Review and estimate the deployment again.");
+      return;
+    }
+
+    setConfirmingDeployment(true);
+    setPendingDeployment(null);
+    let result: DeployResult | null = null;
+    try {
+      result = await deploy(pendingDeployment);
+    } catch (error) {
+      toast.error("Deployment could not be submitted", {
+        description: error instanceof Error ? error.message : "Wallet or RPC request failed.",
+      });
+    } finally {
+      setConfirmingDeployment(false);
+      setDeploymentEstimate(null);
+      setPendingNetwork(null);
+      setPendingTokenMetadata(null);
+    }
+    if (!result) return;
+
+    saveTokenToRegistry(result, metadata);
+    if (result.symbol.trim().toUpperCase() === "TGYD") {
+      toast.info("TGYD was saved to the Testnet-only token registry; Mainnet settings were not changed.");
+    } else {
+      await publishTokenSettings(result, metadata);
+    }
+    toast.success(`${result.name} (${result.symbol}) deployed at ${result.contractAddress.slice(0, 10)}…`);
   };
 
   const addToken = () => {
@@ -1442,20 +1465,46 @@ Currency:      ${nativeCoin.symbol}`;
           {/* Token params grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Token Name</label>
-              <Input value={tokenName} onChange={(e) => setTokenName(e.target.value)} placeholder="My GYDS Token" />
+              <label htmlFor="token-name" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Token Name</label>
+              <Input id="token-name" value={tokenName} onChange={(e) => setTokenName(e.target.value)} placeholder="My GYDS Token" maxLength={64} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Symbol</label>
-              <Input value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())} placeholder="MGT" maxLength={10} />
+              <label htmlFor="token-symbol" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Symbol</label>
+              <Input id="token-symbol" value={tokenSymbol} onChange={(e) => setTokenSymbol(e.target.value.toUpperCase())} placeholder="MGT" maxLength={10} />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Decimals</label>
-              <Input type="number" min={0} max={18} value={tokenDecimals} onChange={(e) => setTokenDecimals(e.target.value)} placeholder="6" />
+              <label htmlFor="token-decimals" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Decimals</label>
+              <Input id="token-decimals" type="number" min={0} max={18} value={tokenDecimals} onChange={(e) => setTokenDecimals(e.target.value)} placeholder="6" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Initial Supply (whole tokens)</label>
-              <Input type="number" min={tokenSymbol.trim().toUpperCase() === "GYD" ? 0 : 1} step={1} value={tokenSupply} onChange={(e) => setTokenSupply(e.target.value)} placeholder="1000000" />
+              <label htmlFor="token-initial-supply" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Initial Supply (whole tokens)</label>
+              <Input id="token-initial-supply" type="number" min={tokenSymbol.trim().toUpperCase() === "GYD" ? 0 : 1} step={1} value={tokenSupply} onChange={(e) => setTokenSupply(e.target.value)} placeholder="1000000" />
+            </div>
+            {mintable && tokenSymbol.trim().toUpperCase() !== "TGYD" && (
+              <div className="space-y-1.5">
+                <label htmlFor="token-maximum-supply" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Hard Maximum Supply (whole tokens)</label>
+                <Input id="token-maximum-supply" type="number" min={tokenSupply || 1} step={1} value={tokenMaxSupply} onChange={(e) => setTokenMaxSupply(e.target.value)} placeholder="1000000" />
+                <p className="text-xs text-muted-foreground">The contract rejects every mint that would exceed this immutable ceiling.</p>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5 sm:col-span-2">
+              <label htmlFor="token-description" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Description</label>
+              <Textarea id="token-description" value={tokenDescription} onChange={(event) => setTokenDescription(event.target.value)} maxLength={1000} rows={3} placeholder="Describe the token and its intended use" />
+              <p className="text-xs text-muted-foreground">Stored as off-chain token metadata; it is not embedded in the ERC-20 contract.</p>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="token-category" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Category</label>
+              <select id="token-category" value={tokenCategory} onChange={(event) => setTokenCategory(event.target.value as (typeof TOKEN_CATEGORIES)[number])} className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm text-foreground">
+                {TOKEN_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="token-logo-url" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Logo URL (optional)</label>
+              <Input id="token-logo-url" type="url" value={tokenLogoUrl} onChange={(event) => setTokenLogoUrl(event.target.value)} maxLength={2048} placeholder="https://…" />
+              <p className="text-xs text-muted-foreground">Use a public HTTPS image. It is displayed as metadata, not verified by this app.</p>
             </div>
           </div>
 
@@ -1473,7 +1522,7 @@ Currency:      ${nativeCoin.symbol}`;
             </button>
             <div>
               <p className="text-sm font-medium">Mintable</p>
-              <p className="text-xs text-muted-foreground">Owner can create additional tokens after deployment</p>
+              <p className="text-xs text-muted-foreground">The contract owner alone can mint, and the contract enforces the immutable maximum supply.</p>
             </div>
           </div>
 
@@ -1484,7 +1533,7 @@ Currency:      ${nativeCoin.symbol}`;
               <span className="text-primary">{tokenName || "—"}</span>
               {" "}({tokenSymbol || "—"}) · {tokenDecimals} decimals ·{" "}
               {Number(tokenSupply || 0).toLocaleString()} initial supply
-              {mintable ? " · mintable" : " · fixed supply"}
+              {mintable ? ` · owner minting · cap ${Number(tokenSymbol.trim().toUpperCase() === "TGYD" ? 1000000 : tokenMaxSupply || 0).toLocaleString()}` : " · fixed supply"}
             </p>
             <p className="text-xs text-muted-foreground">
               Raw total supply: {tokenSupply && tokenDecimals
@@ -1540,14 +1589,42 @@ Currency:      ${nativeCoin.symbol}`;
           </div>
 
           {/* Status display */}
-          {deployStatus === "idle" && (
+          {deployStatus === "idle" && !pendingDeployment && (
             <Button
               onClick={handleDeploy}
+              disabled={estimatingDeployment}
               className="w-full gap-2 h-11 text-sm font-semibold"
             >
-              <Zap className="w-4 h-4" />
-              Deploy {tokenName || "Token"} ({tokenSymbol || "???"}) · no app fee
+              {estimatingDeployment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Zap className="w-4 h-4" />}
+              {estimatingDeployment ? "Estimating deployment gas…" : `Review ${tokenName || "Token"} (${tokenSymbol || "???"})`}
             </Button>
+          )}
+
+          {deployStatus === "idle" && pendingDeployment && deploymentEstimate && pendingNetwork && (
+            <section aria-labelledby="deployment-review-title" className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+              <h3 id="deployment-review-title" className="text-sm font-semibold">Review before deployment</h3>
+              <dl className="mt-3 grid gap-x-5 gap-y-2 text-xs sm:grid-cols-2">
+                <div><dt className="text-muted-foreground">Token</dt><dd className="font-medium">{pendingDeployment.name} ({pendingDeployment.symbol}) · ERC-20</dd></div>
+                <div><dt className="text-muted-foreground">Network</dt><dd>{pendingNetwork.name} · chain {pendingNetwork.chainId}</dd></div>
+                <div><dt className="text-muted-foreground">Initial supply</dt><dd>{pendingDeployment.initialSupply} tokens · {pendingDeployment.decimals} decimals</dd></div>
+                <div><dt className="text-muted-foreground">Maximum supply</dt><dd>{pendingDeployment.maxSupply} tokens</dd></div>
+                <div><dt className="text-muted-foreground">Initial distribution</dt><dd>100% to the deploying wallet</dd></div>
+                <div><dt className="text-muted-foreground">Category</dt><dd>{pendingTokenMetadata?.category}</dd></div>
+                <div className="sm:col-span-2"><dt className="text-muted-foreground">Description</dt><dd>{pendingTokenMetadata?.description}</dd></div>
+                <div><dt className="text-muted-foreground">Creator / owner</dt><dd className="break-all font-mono">{pendingDeployment.expectedDeployer}</dd></div>
+                <div><dt className="text-muted-foreground">Estimated gas</dt><dd>{deploymentEstimate.gasLimit} gas · ~{deploymentEstimate.estimatedNativeFee} {nativeCoin.symbol}</dd></div>
+              </dl>
+              <div role="note" className="mt-3 rounded-md border border-border bg-background/70 p-3 text-xs leading-relaxed text-muted-foreground">
+                <p>Owner minting: {pendingDeployment.mintable ? `enabled up to the immutable ${pendingDeployment.maxSupply}-token cap` : "disabled permanently"}. Holders can burn their own tokens. Transfer fee: 0%. This contract has no pause, blacklist, or address-based transfer restrictions; ownership only controls the disclosed mint function.</p>
+                <p className="mt-2">The gas cost is an estimate from the selected RPC and may change. Your wallet will show the final transaction and require its own approval. This contract template has not been independently audited.</p>
+              </div>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button variant="outline" disabled={confirmingDeployment} onClick={() => { setPendingDeployment(null); setDeploymentEstimate(null); setPendingNetwork(null); setPendingTokenMetadata(null); }}>Cancel</Button>
+                <Button disabled={confirmingDeployment} onClick={() => void confirmDeployment()}>
+                  {confirmingDeployment ? "Waiting for wallet…" : "Confirm and continue to wallet"}
+                </Button>
+              </div>
+            </section>
           )}
 
           {isDeploying && (
@@ -1716,7 +1793,11 @@ node deploy-token.js \\
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium">{t.name}</p>
                     <p className="text-xs font-mono text-muted-foreground break-all">{t.address}</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Added {new Date(t.deployedAt).toLocaleDateString()}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Deployed {new Date(t.deployedAt).toLocaleDateString()}</p>
+                    {t.deployerAddress && <p className="text-xs font-mono text-muted-foreground break-all">Deployer: {t.deployerAddress}</p>}
+                    {t.deploymentBlock !== undefined && <p className="text-xs text-muted-foreground">Block: {t.deploymentBlock ?? "Unavailable"}</p>}
+                    {t.transactionHash && <Link to={`/tx/${t.transactionHash}`} className="text-xs text-primary hover:underline">View deployment transaction</Link>}
+                    {t.sourceVerificationStatus && <p className="text-xs text-muted-foreground">Source verification: {t.sourceVerificationStatus}</p>}
                   </div>
                   <div className="flex gap-1 shrink-0">
                     <Button variant="ghost" size="sm" className="h-7 w-7 p-0"

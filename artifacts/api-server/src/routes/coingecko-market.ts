@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { systemSettingsTable } from "@workspace/db/schema";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin";
+import { requireFeatureEnabled } from "../middlewares/requireFeatureEnabled";
 
 const router = Router();
 const CONFIG_KEY = "coingecko_market_config";
@@ -297,7 +298,7 @@ function credentialStatus() {
   };
 }
 
-router.get("/coingecko/config", async (req, res) => {
+router.get("/coingecko/config", requireFeatureEnabled(["market-data", "swap"]), async (req, res) => {
   try {
     const config = await readConfig();
     res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=60");

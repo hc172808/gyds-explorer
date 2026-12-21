@@ -10,6 +10,7 @@ import {
 } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin";
+import { requireFeatureEnabled } from "../middlewares/requireFeatureEnabled";
 
 const router = Router();
 const AUTO_UPDATE_KEY = "auto_update_enabled";
@@ -114,7 +115,7 @@ export function validateWalletRpcUrls(value: unknown): string[] {
   }))];
 }
 
-router.get("/wallet-rpc", async (req, res) => {
+router.get("/wallet-rpc", requireFeatureEnabled("wallet"), async (req, res) => {
   const network = req.query.network ?? "mainnet";
   if (network !== "mainnet" && network !== "testnet") {
     res.status(400).json({ error: "Select Mainnet or Testnet." });
@@ -194,7 +195,7 @@ function validateMainnetDexConfig(value: unknown): { config?: MainnetDexConfig; 
   } };
 }
 
-router.get("/mainnet-dex", async (req, res) => {
+router.get("/mainnet-dex", requireFeatureEnabled("swap"), async (req, res) => {
   try {
     const value = await readSetting(MAINNET_DEX_KEY);
     const config = value ? validateMainnetDexConfig(JSON.parse(value)).config : EMPTY_MAINNET_DEX_CONFIG;
@@ -232,7 +233,7 @@ router.put("/mainnet-dex", requireAdmin, async (req: AdminRequest, res) => {
   }
 });
 
-router.get("/testnet-faucet", async (req, res) => {
+router.get("/testnet-faucet", requireFeatureEnabled("faucet"), async (req, res) => {
   try {
     const value = await readSetting(TESTNET_FAUCET_AMOUNT_KEY);
     const amount = value || DEFAULT_TESTNET_FAUCET_AMOUNT;

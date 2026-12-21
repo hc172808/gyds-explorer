@@ -1834,3 +1834,35 @@ This section records the requested standards for future token-creation work. Pre
 - [ ] Test ERC-20, ERC-721, and ERC-1155 deployment, wallet compatibility, transfers, minting, burning, metadata, explorer indexing, and source verification on a GYDSchain test network before any mainnet release.
 - [ ] Record test evidence and limitations. Mark features working only after relevant tests pass.
 - [ ] Require a separate explicit release decision before mainnet deployment.
+
+### Implementation update — 2026-12-21 (admin access and ERC-20 safeguards)
+- [x] Added admin-managed feature visibility for the explorer modules. Public clients receive only enabled feature IDs; full configuration and toggle operations require the signed admin session.
+- [x] Hid disabled modules from navigation and direct app routes, and gated their corresponding proxied API paths. Gate checks fail closed when the database cannot verify a feature; verified admin JWTs can still manage and access gated APIs.
+- [x] Kept the existing USDT/Chainlink collateral page as an admin-only review draft with a static, non-operational $1.00 demo value; no oracle or collateral action is enabled by this UI.
+- [x] Added the OpenZeppelin ERC-20 deployment review step with RPC gas estimate, token metadata (description/category/optional HTTPS logo), initial allocation disclosure (all to deployer), mint/supply permissions, 0% transfer fee, and no pause/blacklist/address restrictions.
+- [x] Recorded the deployer, transaction hash, deployment block when returned, timestamp, and explicit `unverified` source status in the existing browser-local token registry. Non-TGYD metadata is also sent to the shared coin-settings catalog.
+- [x] Recompiled the ERC-20 artifact for Shanghai and passed 5 Ganache contract tests covering cap, owner mint permissions, ownership transfer, disabled minting, fee-free transfers, holder burns, and invalid initial supply. `npm run typecheck` and `npm run test:deploy-token` also passed.
+- [!] Admin toggle writes and server-side feature checks were not exercised against a live admin session/database in the preview. The preview confirmed guests see only the admin sign-in prompt; the authenticated toggle flow still needs an environment with the API and database available.
+- [!] These gates govern this app and its proxied APIs; they cannot prevent users from accessing public blockchain data through unrelated RPC providers or other explorers.
+- [ ] ERC-721/ERC-1155 creation, holder/transfer indexing, full public token information pages, and contract source verification remain unimplemented.
+- [ ] Deployment records are still browser-local; durable cross-device token records and category metadata need a database-backed registry and deployment.
+- [ ] Multisig ownership, pause/blacklist options, and configurable transfer taxes are intentionally not included in the current ERC-20 template; no tax functions exist, so the template transfer fee is fixed at 0%.
+
+---
+
+# GYD backed-reserve ecosystem — implementation backlog
+
+This is a staged, not-yet-live plan for the requested GYD/USDT collateral system on the existing GYDSchain (chain ID 198282). It does not assert that USDT is deployed on GYDSchain, that any reserve exists, or that any mint, redemption, pool, oracle, or audit has succeeded. Do not enable financial actions or claim backing until the applicable verification, testnet, legal, and independent audit gates pass.
+
+- [ ] **1. Verify integrations and custody model:** inspect existing GYD/GYDS contracts, wallet and RPC integration, explorer/indexer, database, and admin authorization. Select an audited bridge or controlled custody on a supported USDT network; establish and independently verify canonical USDT contract addresses. Do not treat a symbol/name as proof of token identity.
+- [ ] **2. Reserve monitoring and accounting:** distinguish verified chain balances, manual reports, available/reserved collateral, pending deposits, pending redemptions, GYD supply, treasury GYD, and pool assets. Add replay-safe deposit tracking and reserve snapshots; do not count unconfirmed or duplicate transfers.
+- [ ] **3. Minting:** require independently verified, finalized collateral evidence; enforce the eligible-value limit and minimum 100% collateralization, two-person/multisig approval, replay protection, pause/fail-closed behavior, and auditable issuance-to-collateral references.
+- [ ] **4. Redemption:** define whether processing is automatic or manual, eligibility, limits, fees, liquidity checks, state machine, and failure/reconciliation handling. Burn or irreversibly lock GYD before any reserve release.
+- [ ] **5. GYD/USDT pool:** use a tested AMM implementation and keep LP funds separate from reserve accounting; expose pool balances, pricing, fees, liquidity shares, volume, and impact without implying LP assets back GYD.
+- [ ] **6. GYDS/GYD pool:** use real on-chain pool prices and do not assume GYDS is worth USD 1; show depth, rates, fee, volume, and impact.
+- [ ] **7. Swap UI and execution:** use on-chain quotes, slippage/minimum-output enforcement at execution, token/network verification, fee disclosure, wallet confirmation, and truthful transaction states/history.
+- [ ] **8. Peg/reserve monitoring:** report measured price, deviation, reserve verification freshness, supply, collateral ratio, and redemption liquidity. Alert on configured thresholds and pause minting when verification fails or backing is insufficient; never claim a guaranteed peg.
+- [ ] **9. Public transparency:** provide downloadable, timestamped reserve reports that separate independently verified on-chain observations from manual assertions and include liabilities, mint/redemption history, and verification time.
+- [ ] **10. Security and release gates:** test authorization, replay/double-counting, reentrancy, pause, arithmetic, decimals, oracle/bridge/custody failures, concurrency, and redemption invariants on testnet. Require independent audit, multisig operations, and a separate explicit release decision before mainnet. Do not deploy unaudited financial contracts.
+- [ ] Apply `scripts/sql/gyd-reserve-schema.sql` manually in pgAdmin only after reviewing it against the actual remote PostgreSQL version/database and taking an appropriate backup. This file only creates accounting schema; it does not connect to or modify a remote database from this workspace.
+- [ ] Keep one canonical checklist at lowercase `todo.md`. No `To-do.md` or `Todo.md` counterpart was present when checked; consolidate any later case-variant copy into this file, then remove only a confirmed duplicate.

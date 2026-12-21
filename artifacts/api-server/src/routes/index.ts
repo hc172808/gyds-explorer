@@ -12,7 +12,7 @@ import tokenTransfersRouter from "./token-transfers";
 import marketPriceRouter from "./market-price";
 import coinGeckoMarketRouter from "./coingecko-market";
 import networkSupplyRouter from "./network-supply";
-
+import { requireFeatureEnabled } from "../middlewares/requireFeatureEnabled";
 
 const router: IRouter = Router();
 
@@ -20,14 +20,22 @@ router.use(healthRouter);
 router.use("/auth", authRouter);
 router.use("/feature-gates", featureGatesRouter);
 router.use("/admin/wallets", adminWalletsRouter);
-router.use("/rpc", rpcRouter);
+router.use("/rpc", requireFeatureEnabled("block-explorer"), rpcRouter);
+router.use("/nodes", requireFeatureEnabled("block-explorer"));
 router.use("/nodes", nodesRouter);
+router.use("/coin-settings", requireFeatureEnabled(["token-explorer", "about-coins"]));
 router.use("/coin-settings", coinSettingsRouter);
 router.use("/system", systemSettingsRouter);
+router.use("/faucet", requireFeatureEnabled("faucet"));
 router.use(faucetRouter);
+router.use("/token-transfers", requireFeatureEnabled("token-explorer"));
 router.use(tokenTransfersRouter);
+router.use("/market-price-history", requireFeatureEnabled("market-data"));
 router.use(marketPriceRouter);
+router.use("/coingecko/market", requireFeatureEnabled("market-data"));
+router.use("/coingecko/history", requireFeatureEnabled("market-data"));
 router.use(coinGeckoMarketRouter);
+router.use("/network-supply", requireFeatureEnabled("supply"));
 router.use(networkSupplyRouter);
 
 export default router;
