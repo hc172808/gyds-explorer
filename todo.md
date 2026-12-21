@@ -1789,3 +1789,48 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [!] Wallet-compatible PNGs are locally configured at public logo paths, but the Trust Wallet chain/token registry submission remains pending; no registered GYD contract address or acceptance is recorded.
 - [!] Tests use local mock token/feed/timelock-interface contracts; they do not validate a production TimelockController deployment, collateral authenticity, oracle quality, aggregate risk enforcement, custody or solvency. No deployment or on-chain configuration was performed.
 - [ ] Future separate multi-network liquidity-pool work: Ethereum EVM first, then Solana/other networks as requested. This is distinct from the GYD collateral registry; do not treat bridged or remote assets as local collateral without a separately reviewed trust/bridge design.
+
+
+## GYDSchain token creation standards — requested 2026-12-21
+
+This section records the requested standards for future token-creation work. Preserve existing wallet, deployment, and explorer infrastructure and backwards compatibility with deployed tokens. Do not claim completion until implemented and verified; never deploy to mainnet as part of testing.
+
+### Standards, input, and supply
+- [ ] Inspect current wallet connection, transaction confirmation, deployment, API, explorer, and existing contract flows before changes; preserve deployed-token compatibility.
+- [ ] Support standards-compliant ERC-20, ERC-721, and ERC-1155 creation; use audited OpenZeppelin implementations where appropriate.
+- [ ] Collect and validate name, symbol, description, supply, decimals (18 by default for ERC-20), logo, category, creator wallet, token type, and initial distribution.
+- [ ] Validate supply ranges and distribution totals with overflow-safe bounds; show maximum supply and distinguish circulating, total, and maximum supply.
+- [ ] Support fixed and controlled mintable supply. Disclose unlimited minting; identify mint authority. If burning is enabled, identify burn authority.
+
+### Permissions and security
+- [ ] Define and disclose owner, mint, burn, pause, blacklist, transfer-restriction, ownership-transfer, and renunciation permissions where supported.
+- [ ] Enforce privileged operations on-chain with appropriate access control and transparent event records; do not rely on frontend-only checks.
+- [ ] Use secure implementations, prevent unauthorized mint/burn, validate inputs, and apply reentrancy protection where relevant.
+- [ ] Add emergency pause only when appropriate. Recommend multisignature ownership for high-value or critical deployments.
+- [ ] Prevent duplicate/conflicting deployments. Never expose private keys, seed phrases, or deployment secrets; never add hidden backdoors or undisclosed administrator privileges.
+- [ ] If transfer fees exist, disclose the percentage and recipient, configure a maximum, limit fee changes transparently, and prevent hidden/unlimited fee increases.
+
+### Network and deployment confirmation
+- [ ] Use GYDSchain chain ID 198282, native gas currency GYDS, and RPC `https://rpc.netlifegy.com`.
+- [ ] Read the explorer URL from existing configuration; do not invent one or substitute for working blockchain infrastructure.
+- [ ] Verify the connected wallet network before preparing a deployment.
+- [ ] Show a pre-deployment confirmation with full token configuration, supply, permissions, estimated gas, creator wallet, applicable fees, and security warnings.
+- [ ] Require explicit user confirmation and wallet confirmation before submitting any deployment transaction.
+
+### Deployment records and token information
+- [ ] Record contract address, transaction hash, deploying wallet, deployment block, and deployment date after a successful deployment.
+- [ ] Verify source code on the configured explorer when available and show verified/unverified status accurately; never claim a token is audited without evidence.
+- [ ] List deployed tokens on the GYDSchain explorer and support import into compatible EVM wallets.
+- [ ] Provide a public token page with logo, name, symbol, address, standard, supply, decimals, creator, deployment date, holder count, transfer history, transactions, mint/burn history, ownership, verification status, permissions, and buy/sell information where supported.
+- [ ] Clearly report unavailable holder/circulation/history data instead of fabricating it.
+
+### Risk warnings, administration, and monitoring
+- [ ] Warn about unlimited minting, centralized ownership, blacklist/transfer restrictions, and high transfer taxes before deployment and before interaction with risky tokens.
+- [ ] Build an authorized management dashboard for statistics, holders/transfers, contract events, and information export.
+- [ ] Gate mint, burn, pause/unpause, and ownership actions by verified on-chain authority and require wallet confirmation for state changes.
+
+### Test-network release gate
+- [ ] Add tests for supply boundaries, permissions, transfers, pause/restriction behavior, fee caps, duplicate-deployment handling, and transaction rejection paths.
+- [ ] Test ERC-20, ERC-721, and ERC-1155 deployment, wallet compatibility, transfers, minting, burning, metadata, explorer indexing, and source verification on a GYDSchain test network before any mainnet release.
+- [ ] Record test evidence and limitations. Mark features working only after relevant tests pass.
+- [ ] Require a separate explicit release decision before mainnet deployment.

@@ -19,6 +19,45 @@ const AUTO_UPDATE_TIMER_FILE = "/etc/systemd/system/gyds-explorer-auto-update.ti
 const MAINNET_DEX_KEY = "mainnet_dex_config";
 const TESTNET_FAUCET_AMOUNT_KEY = "testnet_faucet_native_amount";
 const MAINNET_CHAIN_ID = 198282;
+const GYD_COLLATERAL_DRAFT_KEY = "gyd_collateral_oracle_draft";
+const GYD_COLLATERAL_DRAFT_FIELDS = [
+  "tokenAddress",
+  "tokenDecimals",
+  "tokenSourceUrl",
+  "feedAddress",
+  "feedDecimals",
+  "feedMaxAgeSeconds",
+  "feedSourceUrl",
+  "timelockAddress",
+  "emergencyPauserAddress",
+  "haircutBps",
+  "allocationBps",
+  "maxDeposit",
+  "maxMint",
+  "auditUrl",
+  "custodyPolicyUrl",
+  "redemptionPolicyUrl",
+] as const;
+type GydCollateralDraftField = typeof GYD_COLLATERAL_DRAFT_FIELDS[number];
+type GydCollateralDraft = Record<GydCollateralDraftField, string>;
+const EMPTY_GYD_COLLATERAL_DRAFT: GydCollateralDraft = {
+  tokenAddress: "",
+  tokenDecimals: "",
+  tokenSourceUrl: "",
+  feedAddress: "",
+  feedDecimals: "",
+  feedMaxAgeSeconds: "",
+  feedSourceUrl: "",
+  timelockAddress: "",
+  emergencyPauserAddress: "",
+  haircutBps: "",
+  allocationBps: "",
+  maxDeposit: "",
+  maxMint: "",
+  auditUrl: "",
+  custodyPolicyUrl: "",
+  redemptionPolicyUrl: "",
+};
 const DEFAULT_TESTNET_FAUCET_AMOUNT = "100";
 const MAINNET_ROUTER_METHODS = [
   "getAmountsOut(uint256,address[])",
@@ -251,6 +290,126 @@ router.put("/wallet-rpc", requireAdmin, async (req: AdminRequest, res) => {
   } catch (err) {
     req.log.error({ err }, "Save wallet RPC settings error");
     res.status(500).json({ error: "Could not save wallet RPC settings." });
+  }
+});
+
+function validateGydCollateralDraft(value: unknown): { config?: GydCollateralDraft; error?: string } {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "Enter a valid GYD collateral draft." };
+  const input = value as Record<string, unknown>;
+  const allowedFields = new Set<string>(GYD_COLLATERAL_DRAFT_FIELDS);
+  if (Object.keys(input).some((field) => !allowedFields.has(field))) {
+    return { error: "Only review-draft fields may be saved; activation settings are not supported." };
+  }
+
+  const config = { ...EMPTY_GYD_COLLATERAL_DRAFT };
+  for (const field of GYD_COLLATERAL_DRAFT_FIELDS) {
+    const raw = input[field];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== "string" || raw.length > 2048) return { error: `${field} must be text no longer than 2048 characters.` };
+    config[field] = raw.trim();
+  }
+
+  for (const field of ["tokenAddress", "feedAddress", "timelockAddress", "emergencyPauserAddress"] as const) {
+    const address = config[field];
+    if (address && !isAddress(address)) return { error: `${field} must be a valid EVM address.` };
+    if (address) config[field] = address.toLowerCase();
+  }
+
+  const numericLimits: Partial<Record<GydCollateralDraftField, { min: number; max: number }>> = {
+    tokenDecimals: { min: 0, max: 18 },
+    feedDecimals: { min: 0, max: 18 },
+    feedMaxAgeSeconds: { min: 1, max: 30 * 24 * 60 * 60 },
+    haircutBps: { min: 0, max: 10_000 },
+    allocationBps: { min: 1, max: 10_000 },
+  };
+  for (const [field, limits] of Object.entries(numericLimits) as [GydCollateralDraftField, { min: number; max: number }][]) {
+    const text = config[field];
+    if (!text) continue;
+    if (!/^\d{1,10}$/.test(text)) return { error: `${field} must be a whole number.` };
+    const numeric = Number(text);
+    if (!Number.isSafeInteger(numeric) || numeric < limits.min || numeric > limits.max) {
+      return { error: `${field} must be between ${limits.min} and ${limits.max}.` };
+    }
+  }
+
+  const uint256Max = (1n << 256n) - 1n;
+  for (const field of ["maxDeposit", "maxMint"] as const) {
+    const text = config[field];
+    if (!text) continue;
+    if (!/^\d{1,78}$/.test(text)) return { error: `${field} must be a positive uint256 integer in token base units.` };
+    const units = BigInt(text);
+    if (units <= 0n || units > uint256Max) return { error: `${field} must be a positive uint256 integer in token base units.` };
+  }
+
+  for (const field of ["tokenSourceUrl", "feedSourceUrl", "auditUrl", "custodyPolicyUrl", "redemptionPolicyUrl"] as const) {
+    const text = config[field];
+    if (!text) continue;
+    try {
+      const url = new URL(text);
+      if (url.protocol !== "https:" || !url.hostname.includes(".") || url.username || url.password || url.hash) {
+        return { error: `${field} must be a public HTTPS URL without credentials or a fragment.` };
+      }
+    } catch {
+      return { error: `${field} must be a valid HTTPS URL.` };
+    }
+  }
+
+  return { config };
+}
+
+function makeGydCollateralDraftResponse(config: GydCollateralDraft, updatedAt: Date | null) {
+  return {
+    ...config,
+    chainId: MAINNET_CHAIN_ID as 198282,
+    status: "draft" as const,
+    updatedAt: updatedAt?.toISOString() ?? null,
+  };
+}
+
+router.get("/gyd-collateral-draft", requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const [setting] = await db
+      .select({ value: systemSettingsTable.value, updatedAt: systemSettingsTable.updatedAt })
+      .from(systemSettingsTable)
+      .where(eq(systemSettingsTable.key, GYD_COLLATERAL_DRAFT_KEY))
+      .limit(1);
+    const parsed = setting ? JSON.parse(setting.value) : EMPTY_GYD_COLLATERAL_DRAFT;
+    const result = validateGydCollateralDraft(parsed);
+    if (!result.config) throw new Error(result.error || "Stored GYD collateral draft is invalid.");
+    res.setHeader("Cache-Control", "no-store");
+    res.json(makeGydCollateralDraftResponse(result.config, setting?.updatedAt ?? null));
+  } catch (err) {
+    req.log.error({ err }, "Read GYD collateral draft error");
+    res.status(500).json({ error: "Could not load GYD collateral draft." });
+  }
+});
+
+router.put("/gyd-collateral-draft", requireAdmin, async (req: AdminRequest, res): Promise<void> => {
+  const result = validateGydCollateralDraft(req.body);
+  if (!result.config) {
+    res.status(400).json({ error: result.error || "Invalid GYD collateral draft." });
+    return;
+  }
+  try {
+    const now = new Date();
+    await db
+      .insert(systemSettingsTable)
+      .values({
+        key: GYD_COLLATERAL_DRAFT_KEY,
+        value: JSON.stringify(result.config),
+        updatedAt: now,
+        updatedBy: req.admin!.walletAddress,
+      })
+      .onConflictDoUpdate({
+        target: systemSettingsTable.key,
+        set: { value: JSON.stringify(result.config), updatedAt: now, updatedBy: req.admin!.walletAddress },
+      });
+    req.log.info({ by: req.admin!.walletAddress }, "GYD collateral review draft saved");
+    res.setHeader("Cache-Control", "no-store");
+    res.json(makeGydCollateralDraftResponse(result.config, now));
+  } catch (err) {
+    req.log.error({ err }, "Save GYD collateral draft error");
+    res.status(500).json({ error: "Could not save GYD collateral draft." });
   }
 });
 

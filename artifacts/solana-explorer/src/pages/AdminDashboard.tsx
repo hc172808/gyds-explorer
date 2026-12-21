@@ -50,11 +50,12 @@ import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@
 import Swap from "./Swap";
 import MainnetDexSettings from "@/components/MainnetDexSettings";
 import CoinGeckoMarketSettings from "@/components/CoinGeckoMarketSettings";
+import GydCollateralDraftSettings from "@/components/GydCollateralDraftSettings";
 import { fetchMainnetDexConfig, saveMainnetDexConfig } from "@/lib/dexSettingsApi";
 
 const API_BASE = API_BASE_URL;
 
-type Tab = "wallets" | "node" | "nodes" | "coins" | "tokens" | "updates" | "dex" | "markets";
+type Tab = "wallets" | "node" | "nodes" | "coins" | "tokens" | "updates" | "dex" | "markets" | "gyd";
 type RpcConnectionMode = "auto" | "server" | "remote";
 
 const RPC_CONNECTION_MODE_KEY = "gyds_rpc_connection_mode";
@@ -1889,6 +1890,7 @@ const AdminDashboard = () => {
     { id: "coins",   label: "Coins",          icon: <Coins    className="w-3.5 h-3.5" /> },
     { id: "tokens",  label: "Tokens",         icon: <Coins    className="w-3.5 h-3.5" /> },
     { id: "dex",     label: "DEX / GYD",      icon: <ArrowDownUp className="w-3.5 h-3.5" /> },
+    { id: "gyd",     label: "GYD Backing",    icon: <Shield className="w-3.5 h-3.5" /> },
     { id: "markets", label: "Market Data",    icon: <Activity className="w-3.5 h-3.5" /> },
     { id: "updates", label: "Auto Updates",   icon: <CalendarClock className="w-3.5 h-3.5" /> },
     { id: "wallets", label: "Admin Wallets",  icon: <Shield   className="w-3.5 h-3.5" /> },
@@ -1912,7 +1914,7 @@ const AdminDashboard = () => {
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 p-1 bg-secondary/50 rounded-lg w-fit mb-6 border border-border">
+        <div className="flex w-full flex-wrap gap-1 rounded-lg border border-border bg-secondary/50 p-1 mb-6 sm:w-fit">
           {TABS.map((tab) => (
             <button
               key={tab.id}
@@ -1934,6 +1936,7 @@ const AdminDashboard = () => {
         {activeTab === "coins"   && <CoinSettingsTab />}
         {activeTab === "tokens"  && <TokensTab />}
         {activeTab === "dex"     && <><MainnetDexSettings /><Swap adminMode /></>}
+        {activeTab === "gyd"     && <GydCollateralDraftSettings />}
         {activeTab === "markets" && <CoinGeckoMarketSettings />}
         {activeTab === "updates" && <AutoUpdateSettingsTab />}
         {activeTab === "wallets" && <AdminWalletsTab />}
