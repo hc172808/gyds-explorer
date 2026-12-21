@@ -21,7 +21,7 @@ function defaultCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSettin
       name: native.name,
       decimals: native.decimals,
       contractAddress: null,
-      logoUrl: native.symbol === "TGYDS" ? "/assets/gyds-logo.svg" : "/assets/gyds-logo.svg",
+      logoUrl: "/assets/gyds-logo.png",
       description: native.description,
     },
     ...(token ? [{
@@ -29,7 +29,7 @@ function defaultCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSettin
       name: token.name,
       decimals: token.decimals,
       contractAddress: null,
-      logoUrl: token.symbol === "TGYD" ? "/assets/gyd-logo.svg" : "/assets/gyd-logo.svg",
+      logoUrl: "/assets/gyd-logo.png",
       description: token.description,
     }] : []),
   ];
@@ -110,23 +110,37 @@ export default function TokenBalances() {
     setNativeBalance(null);
     setTokenBalances([]);
 
-    try {
-      const provider = new JsonRpcProvider(rpcUrl, undefined, { batchMaxCount: 1 });
+    const provider = new JsonRpcProvider(
+      rpcUrl,
+      network.chainId ?? undefined,
+      {
+        batchMaxCount: 1,
+        ...(network.chainId !== null ? { staticNetwork: true } : {}),
+      },
+    );
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-      const [native, tokens] = await Promise.all([
+    try {
+      const request = Promise.all([
         provider.getBalance(addr),
         configuredAddresses.length > 0
           ? fetchTokenBalances(addr, configuredAddresses, rpcUrl)
           : Promise.resolve([]),
       ]);
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error("RPC request timed out")), 15_000);
+      });
+      const [native, tokens] = await Promise.race([request, timeout]);
 
       setNativeBalance(native);
       setTokenBalances(tokens);
       setLastFetched(new Date());
       navigate(`/token-balances/${addr}`, { replace: true });
     } catch {
-      setError("Could not load balances. The GYDS network service may be temporarily unavailable.");
+      setError("Could not load balances. The GYDS network service may be unavailable; check the RPC connection and try again.");
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      provider.destroy();
       setLoading(false);
     }
   };

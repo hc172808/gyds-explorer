@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { pool } from "@workspace/db";
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startMainnetPriceCollector } from "./services/mainnet-price";
 
 const { startNodeHealthMonitor } = createRequire(import.meta.url)(
   "../../../scripts/node-health-monitor.cjs",
@@ -40,5 +41,6 @@ app.listen(port, host, (err) => {
   }
 
   startNodeHealthMonitor({ pool, logger });
+  startMainnetPriceCollector(logger);
   logger.info({ port, host }, "Server listening");
 });

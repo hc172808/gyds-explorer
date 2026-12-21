@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useEffect } from "react";
 import { useNetwork, NetworkType } from "@/contexts/NetworkContext";
 import WalletAuthButton from "@/components/WalletAuthButton";
+import { useFeatureAvailability } from "@/lib/useFeatureAvailability";
 import { NETWORK_CHAIN_IDS } from "@/lib/networkConfig";
 import {
   getStoredSession,
@@ -18,14 +19,14 @@ const NETWORK_OPTIONS: { label: string; value: NetworkType; color: string }[] = 
   { label: "Custom RPC", value: "custom", color: "bg-muted-foreground" },
 ];
 
-const NAV_LINKS = [
-  { label: "Wallet", to: "/wallet" },
-  { label: "About Coins", to: "/about-coins" },
-  { label: "Programs", to: "/programs" },
-  { label: "Supply", to: "/supply" },
-  { label: "Inspector", to: "/inspector" },
-  { label: "SiMD-296", to: "/simd-296" },
-  { label: "Feature Gates", to: "/feature-gates" },
+const NAV_LINKS: { label: string; to: string; featureId?: string; adminOnly?: boolean }[] = [
+  { label: "Wallet", to: "/wallet", featureId: "wallet" },
+  { label: "About Coins", to: "/about-coins", featureId: "about-coins" },
+  { label: "Programs", to: "/programs", featureId: "programs" },
+  { label: "Supply", to: "/supply", featureId: "supply" },
+  { label: "Inspector", to: "/inspector", featureId: "tx-inspector" },
+  { label: "SiMD-296", to: "/simd-296", featureId: "simd-296" },
+  { label: "Feature Gates", to: "/feature-gates", adminOnly: true },
   { label: "ToS", to: "/terms" },
 ];
 
@@ -36,13 +37,13 @@ const Header = () => {
   const [session, setSession] = useState<WalletSession | null>(null);
   const navigate = useNavigate();
   const { networkType, setNetworkType, customRpcUrl, setCustomRpcUrl } = useNetwork();
+  const { isEnabled } = useFeatureAvailability();
 
   const currentNetwork = NETWORK_OPTIONS.find((n) => n.value === networkType)!;
   const showPrivilegedControls = session !== null && isPrivilegedSession(session);
   const visibleNetworkOptions = showPrivilegedControls
     ? NETWORK_OPTIONS
     : NETWORK_OPTIONS.filter((option) => option.value !== "custom");
-  const showFeatureGates = showPrivilegedControls;
 
   useEffect(() => {
     const syncSession = () => setSession(getStoredSession());
@@ -178,7 +179,7 @@ const Header = () => {
       {/* Nav bar - desktop */}
       <nav className="hidden md:block border-t border-border bg-card/50">
         <div className="container mx-auto px-4 flex items-center gap-1 py-1">
-          {NAV_LINKS.filter((link) => link.to !== "/feature-gates" || showFeatureGates).map((link) => (
+          {NAV_LINKS.filter((link) => (link.adminOnly ? showPrivilegedControls : true) && (!link.featureId || isEnabled(link.featureId))).map((link) => (
             <Link
               key={link.to}
               to={link.to}
@@ -215,7 +216,7 @@ const Header = () => {
               </div>
             </form>
             <div className="flex flex-col gap-1">
-                {NAV_LINKS.filter((link) => link.to !== "/feature-gates" || showFeatureGates).map((link) => (
+                {NAV_LINKS.filter((link) => (link.adminOnly ? showPrivilegedControls : true) && (!link.featureId || isEnabled(link.featureId))).map((link) => (
                 <Link
                   key={link.to}
                   to={link.to}

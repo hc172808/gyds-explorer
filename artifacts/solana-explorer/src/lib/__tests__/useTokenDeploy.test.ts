@@ -14,8 +14,13 @@ describe("getTokenDeploymentNetworkError", () => {
     expect(getTokenDeploymentNetworkError("TGYD", "testnet", 198281)).toBeNull();
   });
 
-  it("does not constrain unrelated token symbols", () => {
-    expect(getTokenDeploymentNetworkError("DEMO", "custom", null)).toBeNull();
+  it("allows generic tokens only on the configured GYDS chains", () => {
+    expect(getTokenDeploymentNetworkError("DEMO", "mainnet", 198282)).toBeNull();
+    expect(getTokenDeploymentNetworkError("DEMO", "testnet", 198281)).toBeNull();
+    expect(getTokenDeploymentNetworkError("DEMO", "custom", null))
+      .toBe("Token contracts can only be deployed to the configured GYDSChain Mainnet or Testnet.");
+    expect(getTokenDeploymentNetworkError("DEMO", "mainnet", 1))
+      .toBe("Token contracts can only be deployed to the configured GYDSChain Mainnet or Testnet.");
   });
 });
 

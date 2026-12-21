@@ -8,15 +8,15 @@
 #
 # Usage:
 #   chmod +x update.sh
-#   sudo ./update.sh [--skip-deps] [--skip-build] [--branch main]
+#   sudo ./update.sh [--branch main]
 #
 # Options:
-#   --skip-deps    Skip npm install (use when only frontend changed)
-#   --skip-build   Skip frontend build (use when only API changed)
 #   --branch NAME  Pull a specific branch (default: current branch)
-#   --no-restart   Pull and build only, do not restart services
 #   --scheduled    Internal mode: only update when enabled in Admin settings;
 #                  also apply Ubuntu package upgrades
+#
+# Every successful update installs dependencies, rebuilds the frontend and API,
+# restarts production processes, reloads nginx, and verifies service health.
 # ============================================================
 
 set -e
@@ -38,17 +38,11 @@ fi
 WEB_PORT="${WEB_PORT:-8080}"
 
 # ---------- Flags ----------
-SKIP_DEPS=false
-SKIP_BUILD=false
-NO_RESTART=false
 BRANCH=""
 SCHEDULED=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --skip-deps)   SKIP_DEPS=true; shift ;;
-    --skip-build)  SKIP_BUILD=true; shift ;;
-    --no-restart)  NO_RESTART=true; shift ;;
     --scheduled)   SCHEDULED=true; shift ;;
     --branch)
       [ "$#" -ge 2 ] || { printf '%s\n' "--branch requires a branch name" >&2; exit 2; }
@@ -170,9 +164,9 @@ echo "║   GYDS Explorer — Update Script              ║"
 echo "║   $(date '+%Y-%m-%d %H:%M:%S')                         ║"
 echo "╠══════════════════════════════════════════════╣"
 printf "║   App dir:     %-29s║\n" "${APP_DIR}"
-printf "║   Skip deps:   %-29s║\n" "${SKIP_DEPS}"
-printf "║   Skip build:  %-29s║\n" "${SKIP_BUILD}"
-printf "║   Branch:      %-29s║\n" "${BRANCH:-current}"
+printf "║   Dependencies: %-27s║\n" "install + rebuild"
+printf "║   Restart:      %-27s║\n" "required"
+printf "║   Branch:       %-27s║\n" "${BRANCH:-current}"
 echo "╚══════════════════════════════════════════════╝"
 echo ""
 
@@ -282,32 +276,28 @@ fi
 # ============================================================
 # STEP 3: Install / update dependencies
 # ============================================================
-if [ "${SKIP_DEPS}" = "false" ]; then
-  log "Installing/updating workspace dependencies..."
+log "Installing/updating workspace dependencies..."
+npm install --legacy-peer-deps
+
+if [ -d "${API_DIR}" ]; then
+  log "Installing/updating API dependencies..."
+  cd "${API_DIR}"
   npm install --legacy-peer-deps
+  cd "${APP_DIR}"
+fi
 
-  if [ -d "${API_DIR}" ]; then
-    log "Installing/updating API dependencies..."
-    cd "${API_DIR}"
-    npm install --legacy-peer-deps
-    cd "${APP_DIR}"
-  fi
+if [ -d "${APP_DIR}/indexer" ]; then
+  log "Installing/updating indexer dependencies..."
+  cd "${APP_DIR}/indexer"
+  npm install --legacy-peer-deps
+  cd "${APP_DIR}"
+fi
 
-  if [ -d "${APP_DIR}/indexer" ]; then
-    log "Installing/updating indexer dependencies..."
-    cd "${APP_DIR}/indexer"
-    npm install --legacy-peer-deps
-    cd "${APP_DIR}"
-  fi
-
-  if [ -d "${APP_DIR}/feature-gate-service" ]; then
-    log "Installing/updating feature-gate-service dependencies..."
-    cd "${APP_DIR}/feature-gate-service"
-    npm install --legacy-peer-deps
-    cd "${APP_DIR}"
-  fi
-else
-  info "Skipping dependency install (--skip-deps)."
+if [ -d "${APP_DIR}/feature-gate-service" ]; then
+  log "Installing/updating feature-gate-service dependencies..."
+  cd "${APP_DIR}/feature-gate-service"
+  npm install --legacy-peer-deps
+  cd "${APP_DIR}"
 fi
 
 # ============================================================
@@ -328,78 +318,58 @@ fi
 # ============================================================
 # STEP 4: Build frontend and API
 # ============================================================
-if [ "${SKIP_BUILD}" = "false" ]; then
-  log "Building frontend..."
-  cd "${APP_DIR}"
-  PORT="${WEB_PORT}" BASE_PATH=/ NODE_ENV=production \
-    npm run build --workspace=@workspace/solana-explorer
+log "Building frontend..."
+cd "${APP_DIR}"
+PORT="${WEB_PORT}" BASE_PATH=/ NODE_ENV=production \
+  npm run build --workspace=@workspace/solana-explorer
 
-  if [ ! -f "${FRONTEND_BUILD_DIR}/index.html" ]; then
-    err "Build failed — frontend index.html not found in ${FRONTEND_BUILD_DIR}."
-  fi
-  chmod 755 "${APP_DIR}/dist" "${APP_DIR}" /var/www 2>/dev/null || true
-  if id -u www-data >/dev/null 2>&1; then
-    chown -R www-data:www-data "${APP_DIR}/dist"
-  fi
-  find "${APP_DIR}/dist" -type d -exec chmod 755 {} \;
-  find "${APP_DIR}/dist" -type f -exec chmod 644 {} \;
-  log "Frontend built successfully → ${APP_DIR}/dist"
-
-  log "Building API server..."
-  npm run build --workspace=@workspace/api-server
-else
-  info "Skipping frontend build (--skip-build)."
+if [ ! -f "${FRONTEND_BUILD_DIR}/index.html" ]; then
+  err "Build failed — frontend index.html not found in ${FRONTEND_BUILD_DIR}."
 fi
+chmod 755 "${APP_DIR}/dist" "${APP_DIR}" /var/www 2>/dev/null || true
+if id -u www-data >/dev/null 2>&1; then
+  chown -R www-data:www-data "${APP_DIR}/dist"
+fi
+find "${APP_DIR}/dist" -type d -exec chmod 755 {} \;
+find "${APP_DIR}/dist" -type f -exec chmod 644 {} \;
+log "Frontend built successfully → ${APP_DIR}/dist"
+
+log "Building API server..."
+npm run build --workspace=@workspace/api-server
 
 # ============================================================
 # STEP 5: Restart services
 # ============================================================
-if [ "${NO_RESTART}" = "false" ]; then
-  log "Restarting services..."
+log "Restarting services..."
+command -v pm2 >/dev/null 2>&1 || err "PM2 is required to apply this update, but was not found."
+pm2 describe gyds-api >/dev/null 2>&1 || err "The required PM2 service 'gyds-api' is not running; refusing to report the update as applied."
+pm2 restart gyds-api --update-env || err "Could not restart the required PM2 service 'gyds-api'."
+info "PM2: gyds-api restarted."
 
-  # PM2 services (API, indexer, feature-gate)
-  if command -v pm2 &>/dev/null; then
-    PM2_SERVICES=()
-    pm2 describe gyds-api       &>/dev/null && PM2_SERVICES+=("gyds-api")
-    pm2 describe gyds-indexer   &>/dev/null && PM2_SERVICES+=("gyds-indexer")
-    pm2 describe gyds-feature-gates &>/dev/null && PM2_SERVICES+=("gyds-feature-gates")
-
-    if [ ${#PM2_SERVICES[@]} -gt 0 ]; then
-      for svc in "${PM2_SERVICES[@]}"; do
-        pm2 restart "${svc}" && info "PM2: ${svc} restarted." || warn "PM2: failed to restart ${svc}."
-      done
-      pm2 save
-    else
-      warn "No PM2 services found (gyds-api / gyds-indexer). They may not be running yet."
-    fi
-  else
-    warn "PM2 not found. Install it with: npm install -g pm2"
+# Restart optional deployed workers only when they are already managed by PM2.
+for svc in gyds-indexer gyds-feature-gates; do
+  if pm2 describe "${svc}" >/dev/null 2>&1; then
+    pm2 restart "${svc}" --update-env || err "Could not restart PM2 service '${svc}'."
+    info "PM2: ${svc} restarted."
   fi
+done
+pm2 save || err "Could not persist the restarted PM2 process list."
 
-  # Reload nginx (no downtime)
-  if command -v nginx &>/dev/null; then
-    if nginx -t 2>/dev/null; then
-      if systemctl is-active --quiet nginx; then
-        systemctl reload nginx && log "Nginx reloaded." \
-          || warn "Nginx reload failed. Check: systemctl status nginx"
-      else
-        systemctl start nginx && log "Nginx started." \
-          || warn "Nginx could not start. Check: systemctl status nginx"
-      fi
-    else
-      warn "Nginx config test failed — not reloaded. Check: nginx -t"
-    fi
-  fi
-
-  if [ -x "${HEALTH_CHECK}" ]; then
-    log "Running service and port health check..."
-    "${HEALTH_CHECK}" || warn "Health check reported failures. Review the output above."
-  else
-    warn "Health checker not found at ${HEALTH_CHECK}."
-  fi
+# The frontend is served from the freshly built dist directory; reload nginx so
+# the active worker configuration and static assets are picked up immediately.
+command -v nginx >/dev/null 2>&1 || err "Nginx is required to serve the rebuilt frontend, but was not found."
+nginx -t || err "Nginx configuration validation failed; the update was not applied."
+if systemctl is-active --quiet nginx; then
+  systemctl reload nginx || err "Nginx reload failed; the rebuilt frontend may not be serving."
+  log "Nginx reloaded."
 else
-  info "Skipping service restart (--no-restart)."
+  systemctl start nginx || err "Nginx could not be started after the frontend build."
+  log "Nginx started."
 fi
+
+[ -x "${HEALTH_CHECK}" ] || err "Health checker is missing or not executable at ${HEALTH_CHECK}."
+log "Running service and port health check..."
+"${HEALTH_CHECK}" || err "Service health check failed; update is not considered applied."
 
 # Install or refresh the timer on a manual update. The database flag still
 # decides whether scheduled runs perform the Git/dependency/build update.

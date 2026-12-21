@@ -3,6 +3,19 @@ import { API_BASE_URL } from "./apiBase";
 
 export const API_BASE = API_BASE_URL;
 
+export interface GenesisSupply {
+  network: "mainnet" | "testnet";
+  chainId: number;
+  decimals: number;
+  rawSupply: string;
+}
+
+export async function fetchGenesisSupply(network: "mainnet" | "testnet"): Promise<GenesisSupply> {
+  const response = await fetch(`${API_BASE}/network-supply?network=${network}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Genesis supply is unavailable from the node API"));
+  return response.json();
+}
+
 export interface WalletRpcSettings {
   network: "mainnet" | "testnet";
   rpcUrls: string[];
@@ -18,9 +31,36 @@ export async function saveWalletRpcSettings(input: WalletRpcSettings): Promise<W
   const response = await fetch(`${API_BASE}/system/wallet-rpc`, {
     method: "PUT", headers: authHeaders(), body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(await parseError(response, "Could not save wallet RPC settings"));
+  if (!response.ok) throw new Error(await parseError(response, "Could not save admin wallet RPC settings"));
   return response.json();
 }
+
+export type AdditionalNetworkRpcFamily = "evm" | "solana" | "other";
+
+export interface AdditionalNetworkRpcSetting {
+  id: string;
+  name: string;
+  family: AdditionalNetworkRpcFamily;
+  networkId: string;
+  rpcUrls: string[];
+}
+
+export async function fetchAdditionalNetworkRpcSettings(): Promise<AdditionalNetworkRpcSetting[]> {
+  const response = await fetch(`${API_BASE}/system/additional-network-rpc`, { cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Could not load additional network RPC settings"));
+  const result = await response.json() as { networks: AdditionalNetworkRpcSetting[] };
+  return result.networks;
+}
+
+export async function saveAdditionalNetworkRpcSettings(networks: AdditionalNetworkRpcSetting[]): Promise<AdditionalNetworkRpcSetting[]> {
+  const response = await fetch(`${API_BASE}/system/additional-network-rpc`, {
+    method: "PUT", headers: authHeaders(), body: JSON.stringify({ networks }),
+  });
+  if (!response.ok) throw new Error(await parseError(response, "Could not save additional network RPC settings"));
+  const result = await response.json() as { networks: AdditionalNetworkRpcSetting[] };
+  return result.networks;
+}
+
 
 export type NetworkNodeType = "main" | "full" | "lite" | "rpc" | "boost" | "validator" | "boot";
 
@@ -86,6 +126,27 @@ export async function fetchNetworkNodes(): Promise<PublicNetworkNode[]> {
 export async function fetchAdminNetworkNodes(): Promise<NetworkNode[]> {
   const response = await fetch(`${API_BASE}/nodes/admin`, { headers: authHeaders() });
   if (!response.ok) throw new Error(await parseError(response, "Failed to load network nodes"));
+  return response.json();
+}
+
+export interface AdminNodeHealth {
+  id: number;
+  connected: boolean;
+  chainId: number | null;
+  blockNumber: number | null;
+  syncing: boolean | null;
+  syncCurrentBlock: number | null;
+  syncHighestBlock: number | null;
+  peerCount: number | null;
+  enode: string | null;
+  ip: string | null;
+  error: string | null;
+  checkedAt: string;
+}
+
+export async function fetchAdminNetworkNodeHealth(): Promise<AdminNodeHealth[]> {
+  const response = await fetch(`${API_BASE}/nodes/admin/health`, { headers: authHeaders(), cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Failed to load live node health"));
   return response.json();
 }
 

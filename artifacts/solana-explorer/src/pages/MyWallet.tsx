@@ -3,6 +3,9 @@ import { BrowserProvider, Contract, JsonRpcProvider, formatUnits, parseUnits } f
 import { ArrowDownToLine, ArrowLeft, ArrowLeftRight, ArrowUpFromLine, Coins, Copy, ExternalLink, Loader2, RefreshCw, Send, Wallet, X } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
+import useSWR from "swr";
+import { fetchTestnetFaucetConfig } from "@/lib/dexSettingsApi";
+import MainnetPriceChart from "@/components/MainnetPriceChart";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNetwork } from "@/contexts/NetworkContext";
@@ -21,7 +24,8 @@ import {
   GYD_TOKEN,
   switchToGydsNetwork,
 } from "@/lib/wallet";
-import { dashboardPathFor, signInWithWallet } from "@/lib/session";
+import { dashboardPathFor, getStoredSession, signInWithWallet } from "@/lib/session";
+import { getStoredToken } from "@/lib/featureGateApi";
 import { toast } from "sonner";
 
 const ERC20_TRANSFER_ABI = ["function transfer(address to, uint256 amount) returns (bool)"];
@@ -29,13 +33,13 @@ function defaultCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSettin
   const native = getNativeCoinForNetwork(networkType);
   const token = getTokenCoinForNetwork(networkType);
   return [
-    { symbol: native.symbol, name: native.name, decimals: native.decimals, contractAddress: null, logoUrl: "/assets/gyds-logo.svg", description: native.description },
+    { symbol: native.symbol, name: native.name, decimals: native.decimals, contractAddress: null, logoUrl: "/assets/gyds-logo.png", description: native.description },
     ...(token ? [{
       symbol: token.symbol,
       name: token.name,
       decimals: token.decimals,
       contractAddress: null,
-      logoUrl: "/assets/gyd-logo.svg",
+      logoUrl: "/assets/gyd-logo.png",
       description: token.description,
     }] : []),
   ];
@@ -85,6 +89,8 @@ export default function MyWallet() {
   const { network, networkType, customRpcUrl } = useNetwork();
   const testnetRpcUrl = proxyRpcUrl(undefined, "testnet");
   const testnetNativeCoin = getNativeCoinForNetwork("testnet");
+  const { data: faucetSettings } = useSWR(networkType === "testnet" ? "testnet-faucet-amount" : null, fetchTestnetFaucetConfig);
+  const faucetNativeAmount = faucetSettings?.nativeAmount ?? "100";
   const isEmbedded = (() => {
     try {
       return window.self !== window.top;
@@ -225,10 +231,20 @@ export default function MyWallet() {
     if (networkType !== "testnet" || !address) return;
     setRequestingTestFunds(true);
     try {
+      let session = getStoredSession();
+      if (!session || session.walletAddress.toLowerCase() !== address.toLowerCase() || !getStoredToken()) {
+        session = await signInWithWallet();
+      }
+      if (session.walletAddress.toLowerCase() !== address.toLowerCase()) {
+        throw new Error("The signed-in wallet does not match the active wallet. Switch accounts and try again.");
+      }
+      const token = getStoredToken();
+      if (!token) throw new Error("Your wallet session is missing. Sign in again to claim Testnet funds.");
+
       const response = await fetch(`${API_BASE}/faucet`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ address: session.walletAddress }),
       });
       const result = await response.json() as {
         nativeAmount?: string;
@@ -250,10 +266,10 @@ export default function MyWallet() {
         });
       } else if (result.warning?.toLowerCase().includes("transaction failed")) {
         toast.error("Partial Testnet claim", {
-          description: `${result.nativeAmount ?? "100"} ${result.nativeSymbol ?? "TGYDS"} was sent. ${result.warning}`,
+          description: `${result.nativeAmount ?? faucetNativeAmount} ${result.nativeSymbol ?? "TGYDS"} was sent. ${result.warning}`,
         });
       } else {
-        toast.success(`${result.nativeAmount ?? "100"} ${result.nativeSymbol ?? "TGYDS"} sent`, {
+        toast.success(`${result.nativeAmount ?? faucetNativeAmount} ${result.nativeSymbol ?? "TGYDS"} sent`, {
           description: `${result.warning ?? "Testnet gas funds were sent."}\nTransaction: ${result.nativeTransactionHash}`,
         });
       }
@@ -488,6 +504,8 @@ export default function MyWallet() {
           </div>
         </div>
 
+        <MainnetPriceChart />
+
         {address && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
             <span className="font-mono text-sm break-all">{address}</span>
@@ -591,7 +609,7 @@ export default function MyWallet() {
                   <div>
                     <h2 className="text-sm font-semibold">Testnet daily faucet</h2>
                     <p className="mt-1 max-w-xl text-xs text-muted-foreground">
-                      Claim 100 native TGYDS for gas once per wallet every 24 hours. After the Testnet TGYD token is deployed and configured, claims include 100 TGYD too.
+                      Claim {faucetNativeAmount} native TGYDS for gas once per wallet every 24 hours. After the Testnet TGYD token is deployed and configured, claims include the contract-defined TGYD amount.
                       These are isolated Testnet assets with no real-world value.
                     </p>
                   </div>

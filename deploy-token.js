@@ -46,6 +46,8 @@ const RPC_URL         = getArg("--rpc",          "GYDS_REMOTE_RPC_URL", "");
 const EXPECTED_CHAIN_ID = 198282n;
 const MINTABLE_VALUE  = getArg("--mintable",     "TOKEN_MINTABLE",      "false").toLowerCase();
 const MINTABLE        = MINTABLE_VALUE === "true";
+const TOKEN_MAX_SUPPLY = getArg("--max-supply", "TOKEN_MAX_SUPPLY", "");
+const MAX_SUPPLY = MINTABLE ? TOKEN_MAX_SUPPLY : TOKEN_SUPPLY;
 
 function getRpcHost(value) {
   const rpcUrl = new URL(value);
@@ -75,6 +77,10 @@ if (!["true", "false"].includes(MINTABLE_VALUE)) {
   console.error("Error: --mintable must be true or false.");
   process.exit(1);
 }
+if (!/^\d+$/.test(MAX_SUPPLY) || BigInt(MAX_SUPPLY) <= 0n || BigInt(MAX_SUPPLY) < BigInt(TOKEN_SUPPLY)) {
+  console.error("Error: --max-supply must be a positive whole-token cap no lower than the initial supply.");
+  process.exit(1);
+}
 if (TOKEN_SYMBOL.trim().toUpperCase() === "TGYD") {
   console.error("Error: TGYD is Testnet-only; this helper targets GYDS Mainnet.");
   process.exit(1);
@@ -97,7 +103,7 @@ try {
 
 // The generated console factory needs the constructor ABI from token-contract.sol.
 const ERC20_ABI = [
-  "constructor(string memory name_, string memory symbol_, uint8 decimals_, uint256 initialSupply, bool mintable_)",
+  "constructor(string memory name_, string memory symbol_, uint8 decimals_, uint256 initialSupplyWholeTokens_, uint256 maxSupplyWholeTokens_, bool mintable_)",
   "function name() view returns (string)",
   "function symbol() view returns (string)",
   "function decimals() view returns (uint8)",
@@ -125,8 +131,9 @@ async function deployViaRpc() {
   const deployerAddress = ethers.getAddress(DEPLOYER_ADDRESS);
   const initialSupply = BigInt(TOKEN_SUPPLY);
   const rawSupply = initialSupply * (10n ** BigInt(TOKEN_DECIMALS));
-  if (rawSupply >= (1n << 256n)) {
-    throw new Error("Initial supply exceeds the token contract's uint256 limit.");
+  const rawMaxSupply = BigInt(MAX_SUPPLY) * (10n ** BigInt(TOKEN_DECIMALS));
+  if (rawSupply >= (1n << 256n) || rawMaxSupply >= (1n << 256n)) {
+    throw new Error("Supply or maximum supply exceeds the token contract's uint256 limit.");
   }
 
   console.log("");
@@ -136,6 +143,8 @@ async function deployViaRpc() {
   console.log(`║   Name:     ${TOKEN_NAME.padEnd(41)}║`);
   console.log(`║   Symbol:   ${TOKEN_SYMBOL.padEnd(41)}║`);
   console.log(`║   Supply:   ${TOKEN_SUPPLY.padEnd(41)}║`);
+  console.log(`║   Max supply:${MAX_SUPPLY.padEnd(40)}║`);
+  console.log(`║   Mintable: ${String(MINTABLE).padEnd(41)}║`);
   console.log(`║   Decimals: ${TOKEN_DECIMALS.padEnd(41)}║`);
   console.log(`║   Deployer: ${deployerAddress.padEnd(41)}║`);
   console.log(`║   RPC host: ${getRpcHost(RPC_URL).padEnd(41)}║`);
@@ -159,10 +168,11 @@ async function deployViaRpc() {
   console.log(`Chain ID: ${network.chainId}`);
 
   console.log(`Initial supply base units: ${rawSupply.toString()}`);
-  generateGethScript(deployerAddress, rawSupply);
+  console.log(`Maximum supply base units: ${rawMaxSupply.toString()}`);
+  generateGethScript(deployerAddress, rawSupply, rawMaxSupply);
 }
 
-function generateGethScript(deployerAddress, rawSupply) {
+function generateGethScript(deployerAddress, rawSupply, rawMaxSupply) {
   console.log("");
   console.log("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
   console.log("  Geth Console Deployment Script");
@@ -189,10 +199,12 @@ function generateGethScript(deployerAddress, rawSupply) {
   console.log(`  ${JSON.stringify(TOKEN_SYMBOL)},     // symbol`);
   console.log(`  ${TOKEN_DECIMALS},     // decimals`);
   console.log(`  "${TOKEN_SUPPLY}", // initial supply (whole tokens)`);
-  console.log(`  ${MINTABLE}, // mintable`);
+  console.log(`  "${MAX_SUPPLY}", // immutable maximum supply (whole tokens)`);
+  console.log(`  ${MINTABLE}, // owner-only minting enabled`);
   console.log(`  { from: "${deployerAddress}", data: bytecode, gas: 3000000 }`);
   console.log(`);`);
-  console.log(`// Constructor supply in base units: ${rawSupply.toString()}`);
+  console.log(`// Initial supply in base units: ${rawSupply.toString()}`);
+  console.log(`// Maximum supply in base units: ${rawMaxSupply.toString()}`);
   console.log(`// Wait for mining, then:`);
   console.log(`token.address  // contract address`);
   console.log("");
@@ -213,8 +225,10 @@ function generateGethScript(deployerAddress, rawSupply) {
   console.log(`     name_:         ${TOKEN_NAME}`);
   console.log(`     symbol_:       ${TOKEN_SYMBOL}`);
   console.log(`     decimals_:     ${TOKEN_DECIMALS}`);
-  console.log(`     initialSupply: ${TOKEN_SUPPLY}`);
-  console.log(`     owner:         ${deployerAddress}`);
+  console.log(`     initialSupplyWholeTokens_: ${TOKEN_SUPPLY}`);
+  console.log(`     maxSupplyWholeTokens_:     ${MAX_SUPPLY}`);
+  console.log(`     mintable_:                 ${MINTABLE}`);
+  console.log(`     owner (deployer):          ${deployerAddress}`);
   console.log("");
   console.log("  Copy the deployed contract address for your explorer.");
   console.log("");

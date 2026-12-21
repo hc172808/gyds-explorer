@@ -140,9 +140,19 @@ export interface FeatureGate {
 }
 
 export async function fetchFeatureGates(): Promise<FeatureGate[]> {
-  const res = await apiFetch(`/feature-gates`);
+  const res = await apiFetch(`/feature-gates/admin`, { headers: authHeaders() });
   if (!res.ok) throw new Error(await parseError(res, "Failed to fetch feature gates"));
   return res.json();
+}
+
+export async function fetchEnabledFeatureIds(): Promise<string[]> {
+  const res = await apiFetch(`/feature-gates`);
+  if (!res.ok) throw new Error(await parseError(res, "Feature availability could not be verified"));
+  const body = await res.json() as { enabledFeatureIds?: unknown };
+  if (!Array.isArray(body.enabledFeatureIds) || !body.enabledFeatureIds.every((id) => typeof id === "string")) {
+    throw new Error("Feature availability response is invalid");
+  }
+  return body.enabledFeatureIds;
 }
 
 export async function toggleFeatureGate(id: string, status: boolean): Promise<FeatureGate> {

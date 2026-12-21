@@ -32,6 +32,30 @@ function advanceIndexedBlock(currentBlock, nextBlock) {
   return nextBlock;
 }
 
+const TRANSFER_EVENT_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+function decodeTransferLog(log) {
+  if (!log || log.removed || !Array.isArray(log.topics) || log.topics.length !== 3) return null;
+  if (String(log.topics[0]).toLowerCase() !== TRANSFER_EVENT_TOPIC) return null;
+  if (!/^0x[0-9a-f]{64}$/i.test(log.topics[1]) || !/^0x[0-9a-f]{64}$/i.test(log.topics[2])) return null;
+  if (!/^0x[0-9a-f]{64}$/i.test(log.data) || !/^0x[0-9a-f]{40}$/i.test(log.address)) return null;
+  if (!/^0x[0-9a-f]{64}$/i.test(log.transactionHash)) return null;
+  const blockNumber = Number.parseInt(log.blockNumber, 16);
+  const transactionIndex = Number.parseInt(log.transactionIndex, 16);
+  const logIndex = Number.parseInt(log.logIndex, 16);
+  if (![blockNumber, transactionIndex, logIndex].every(Number.isSafeInteger)) return null;
+  return {
+    tokenAddress: log.address.toLowerCase(),
+    transactionHash: log.transactionHash.toLowerCase(),
+    logIndex,
+    blockNumber,
+    transactionIndex,
+    fromAddress: `0x${log.topics[1].slice(-40)}`.toLowerCase(),
+    toAddress: `0x${log.topics[2].slice(-40)}`.toLowerCase(),
+    amount: BigInt(log.data).toString(),
+  };
+}
+
 async function withTransaction(pool, operation) {
   const client = await pool.connect();
   try {
@@ -51,5 +75,6 @@ module.exports = {
   normalizeRpcUrl,
   assertExpectedChainId,
   advanceIndexedBlock,
+  decodeTransferLog,
   withTransaction,
 };

@@ -51,7 +51,7 @@ check("artifacts/solana-explorer/src/lib/wallet.ts", [
 check("artifacts/solana-explorer/src/lib/useTokenDeploy.ts", [
   {
     label: "wallet_addEthereumChain network-native decimals",
-    re: /nativeCurrency:[\s\S]*?decimals:\s*getNativeCoinForNetwork\(selectedNetworkType\)\.decimals/,
+    re: /createWalletNetworkConfig\(selectedNetworkType,\s*targetChainId\)/,
   },
 ]);
 

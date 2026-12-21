@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createWalletNetworkConfig,
+  addTokenToWallet,
   addGydsNetwork,
   getRpcChainId,
   getRpcUrls,
@@ -13,6 +14,30 @@ afterEach(() => {
 });
 
 describe("private Testnet wallet setup", () => {
+  it("passes an absolute PNG icon when importing a token", async () => {
+    vi.stubGlobal("window", { location: { origin: "https://explorer.netlifegy.com" } });
+    const provider: EthereumProvider = { request: vi.fn(async () => true) };
+    await addTokenToWallet({
+      address: "0x1111111111111111111111111111111111111111",
+      symbol: "GYD",
+      decimals: 6,
+      image: "/assets/gyd-logo.png",
+    }, provider);
+
+    expect(provider.request).toHaveBeenCalledWith({
+      method: "wallet_watchAsset",
+      params: [{
+        type: "ERC20",
+        options: {
+          address: "0x1111111111111111111111111111111111111111",
+          symbol: "GYD",
+          decimals: 6,
+          image: "https://explorer.netlifegy.com/assets/gyd-logo.png",
+        },
+      }],
+    });
+  });
+
   it("switches an existing mainnet instead of trying to add it again", async () => {
     const provider: EthereumProvider = { request: vi.fn(async ({ method }) => method === "eth_chainId" ? "0x1" : null) };
     const fetcher = vi.fn();
@@ -54,7 +79,7 @@ describe("private Testnet wallet setup", () => {
       rpcUrls: ["https://app.netlifegy.com/api/rpc"],
       nativeCurrency: { decimals: 18 },
       blockExplorerUrls: ["https://explorer.netlifegy.com/"],
-      iconUrls: ["https://explorer.netlifegy.com/assets/gyds-logo.svg"],
+      iconUrls: ["https://explorer.netlifegy.com/assets/gyds-logo.png"],
     });
   });
 

@@ -674,8 +674,9 @@ one server with separate services, data directories, and ports. Keep staging
 - [x] Configure separate Mainnet and Testnet RPC endpoints and expected chain
   IDs in the explorer and API. Validate each endpoint's `eth_chainId` before
   serving it for the selected network.
-- [ ] Ensure Custom RPC selection routes explorer requests to the entered URL
-  and clearly reports the chain ID returned by that endpoint.
+- [x] Ensure Custom RPC selection routes explorer requests to the entered URL
+      and clearly reports the chain ID returned by that endpoint; reject invalid
+      non-HTTP(S) custom endpoints and cover chain-ID discovery in RPC tests.
 - [ ] Keep staging chain ID `198283` separate from Testnet `198281`; if staging
   runs on the same server, give it its own data directory and nonconflicting
   ports as well.
@@ -911,10 +912,8 @@ one server with separate services, data directories, and ports. Keep staging
   - GYDSChain network/native coin logo.
   - GYD token logo.
   - Light and dark backgrounds if a registry requires them.
-- [ ] Export registry-compatible logo files:
-  - Square dimensions, crisp edges, and no accidental transparent padding.
-  - PNG and SVG versions where accepted; retain a PNG fallback.
-  - Consistent colors and branding across explorer, wallet prompts, and lists.
+- [x] Export compact wallet-compatible PNG fallbacks: 256×256, transparent, and under 100 KB; keep existing SVG logos for scalable explorer rendering.
+- [ ] Submit GYDSChain and GYD logos to Trust Wallet's official registry process after confirming chain eligibility and the verified GYD contract address. Passing `iconUrls` / `wallet_watchAsset` images alone does not publish an asset in Trust Wallet.
 - [ ] Host immutable public HTTPS logo URLs on a reliable domain or CDN. Do
       not use localhost, a Replit preview URL, an expiring URL, or a URL that
       requires authentication.
@@ -1236,18 +1235,18 @@ protocol balances have been erased.
 ## 25A. Support purchases with ETH, SOL, and other payment assets
 
 - [ ] Define the initial GYDS launch price as:
-  - `1 GYDS = $0.00001 USD` at the approved launch sale, equivalent to
-        `100,000 GYDS per $1 USD` before fees.
+  - `1 GYDS = $0.0001 USD` as the requested initial launch reference, equivalent to
+        `10,000 GYDS per $1 USD` before fees.
   - Treat this as an initial sale/quote parameter, not a guaranteed market
         price, exchange rate, profit, or permanent USD value.
   - Require admin approval, effective timestamp, supply allocation, sale
         window, minimum purchase, maximum purchase, and pause state.
 - [ ] Store the authoritative launch price and quote logic server-side or in
       an approved sale contract. Do not rely on a browser-only
-      `VITE_GYDS_INITIAL_PRICE_USD` value to calculate or settle purchases.
+      `VITE_GYDS_INITIAL_PRICE_USD` value to calculate or settle purchases. This display-only launch reference does not authorize pricing, reserve valuation or settlement.
 - [ ] Add a public display-only configuration entry to `.env.example` if
       needed:
-      `VITE_GYDS_INITIAL_PRICE_USD=0.00001`
+      `VITE_GYDS_INITIAL_PRICE_USD=0.0001`
       and label it clearly as launch metadata until the authoritative sale
       mechanism exists.
 - [ ] Support payment assets by their native network, not by symbol alone:
@@ -1729,14 +1728,14 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [x] Record architecture and reserve formulas in docs/gyd/ARCHITECTURE.md and RESERVE_ACCOUNTING.md.
 
 ## Stage 2 — Local contract foundations
-- [ ] Compile and execute tests for isolated GYDToken: fixed name/symbol, 6 decimals, zero initial supply, immutable contract-only controller, allowance-based burning, role-separated pause/recovery, mint/burn events, no administrator minting.
-- [ ] Compile and execute tests for ReserveMath: verified-price input interface, decimal normalization, haircuts, 100% minimum, 110% preferred issuance capacity, burned pending liabilities, conservative rounding, redemption fees.
-- [ ] Add fuzz/invariant transaction-sequence tests; arithmetic tests alone do not establish protocol solvency.
+- [x] Compile and execute tests for isolated GYDToken: fixed name/symbol, 6 decimals, zero initial supply, immutable contract-only controller, allowance-based burning, role-separated pause/recovery, mint/burn events, no administrator minting. `npm run test:gyd` passed.
+- [x] Compile and execute tests for ReserveMath: verified-price input interface, decimal normalization, haircuts, 100% minimum, 110% preferred issuance capacity, burned pending liabilities, conservative rounding, redemption fees. `npm run test:gyd` passed.
+- [x] Add deterministic transaction-sequence invariants for token supply across mint, transfer, and allowance-based burn. Arithmetic/token tests still do not establish protocol solvency.
 
 ## Stage 3 — Registry, custody and pricing
-- [ ] CollateralRegistry.sol: approved name/symbol/address/network/decimals/feed/haircut/allocation/deposit/mint limits, deposits/redemptions enabled, emergency suspension; role-controlled and timelocked configuration.
-- [ ] CollateralVault.sol: actual received balances, SafeERC20, reentrancy protection, per-asset accounting, authenticated controller withdrawals, emergency restrictions and events. Reject or explicitly support fee-on-transfer/rebasing behavior.
-- [ ] OracleRouter.sol: adapters, positive normalized prices, timestamp/freshness checks, feed-decimal validation, deviation limits, circuit breakers and fail-closed behavior. Do not hardcode collateral to $1.
+- [x] Add and test `contracts/gyd/CollateralRegistry.sol`: approved name/symbol/address/current chain/decimals/feed/haircut/allocation/deposit/mint limits; disabled-by-default deposits/redemptions; role-controlled configuration requiring a nonzero-delay timelock interface; emergency suspension by a separate pauser; timelock-only resumption. Registration verifies contract code and local chain identity, not asset/feed authenticity or backing. Configuration still requires a genuine reviewed asset/feed and an actual OpenZeppelin TimelockController; aggregate exposure enforcement is deferred to RiskManager.
+- [x] Add and test `contracts/gyd/CollateralVault.sol`: exact received-balance accounting, SafeERC20, reentrancy protection, controller-only deposits/withdrawals, redemption registry checks, operation-ID replay protection, emergency pause and timelocked recovery. Fee-on-transfer/rebasing behavior is unsupported and fails closed; unsolicited surplus requires explicit reconciliation while paused. Local adversarial simulations verify unauthorized calls, caps, donation mismatch, pause and fee-on-transfer rejection.
+- [x] Add and test `contracts/gyd/OracleRouter.sol`: Chainlink V3-compatible feed adapter, positive USD-18 prices, timestamp/round freshness checks, decimal validation, per-asset deviation limits, persistent circuit breaker, and timelocked policy/recovery. No fixed price fallback; no live GYDSchain feeds are configured or assumed.
 - [!] Register genuine USDC/USDT/DAI only after owner supplies verified GYDSchain collateral addresses and authenticity/backing evidence. External-chain assets need secured bridge/custody verification first.
 - [!] Configure live oracle adapters only after verified feed/provider availability is established; Chainlink availability on 198282 is not assumed.
 
@@ -1773,3 +1772,149 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [!] Local-to-staging rollout requires working RPC, configured contracts/collateral/oracles and governance addresses. Production host access and approved wallet signatures are not available here.
 - [!] Mainnet/public issuance stays prohibited until explicit human approval, verified collateral, operational oracles/redemption, tested reserves, multisignature, independent audit and legal/custody readiness.
 - [ ] Final delivery report: inspected architecture; created/modified files; contracts/APIs/migrations/pages/wallet/oracle/collateral status; exact test results; security findings; readiness/dependencies; classify every feature as COMPLETED AND TESTED, IMPLEMENTED BUT NOT TESTED, BLOCKED BY EXTERNAL DEPENDENCY or NOT YET IMPLEMENTED.
+
+### Implementation update — 2026-12-20
+- [x] Token catalog cards open network-specific details for GYDS, GYD, TGYDS, and TGYD; GYD/TGYD show honest contract-unavailable states until their deployment addresses are configured. Added optional `VITE_TGYD_TOKEN_ADDRESS` deployment configuration.
+- [x] The auto-update API detects the installed systemd timer directly, so `update.sh` installing the timer makes the protected Admin switch available without a separately injected environment flag.
+- [x] Added the GYD contract/math simulation suite to the root `npm test` script. `npm run test:gyd` compiled and passed 14 Ganache tests.
+- [!] Full `npm test` is blocked in this workspace because database-backed API tests require `DATABASE_URL`; focused token and auto-update tests passed.
+- [!] Live Admin toggle/scheduled update behavior still needs verification on the Ubuntu deployment with its PostgreSQL configuration and systemd timer.
+- [!] Remaining GYD protocol stages require verified collateral contracts and backing evidence, available oracle feeds, governance/timelock addresses, and finalized redemption policy. No live GYD deployment or issuance was performed; Mainnet remains blocked pending external security, legal, custody, and explicit deployment approval.
+
+### Implementation update — 2026-12-21
+- [x] Implemented and tested the initial same-chain GYD collateral registry with disabled-by-default operation flags, role-separated timelock configuration/emergency pause, risk metadata and per-asset caps. `npm run test:gyd` passed all 18 tests at that milestone.
+- [x] Implemented and tested `CollateralVault` exact-transfer custody, per-token accounted balances, controller-only deposit/withdraw paths, pause/recovery controls, duplicate-operation rejection, and paused surplus reconciliation.
+- [x] Implemented and tested `OracleRouter` Chainlink V3-compatible feed reads, positive USD-18 normalization, feed/timestamp/round validation, deviation limits, circuit-breaker trip, and timelock reset. The focused GYD suite now passes all 23 tests.
+- [x] Set the requested GYDS launch reference to `$0.0001` (10,000 GYDS/USD) as display-only metadata; it is not used as a live price or sale settlement input.
+- [!] Wallet-compatible PNGs are locally configured at public logo paths, but the Trust Wallet chain/token registry submission remains pending; no registered GYD contract address or acceptance is recorded.
+- [!] Tests use local mock token/feed/timelock-interface contracts; they do not validate a production TimelockController deployment, collateral authenticity, oracle quality, aggregate risk enforcement, custody or solvency. No deployment or on-chain configuration was performed.
+- [ ] Future separate multi-network liquidity-pool work: Ethereum EVM first, then Solana/other networks as requested. This is distinct from the GYD collateral registry; do not treat bridged or remote assets as local collateral without a separately reviewed trust/bridge design.
+
+
+## GYDSchain token creation standards — requested 2026-12-21
+
+This section records the requested standards for future token-creation work. Preserve existing wallet, deployment, and explorer infrastructure and backwards compatibility with deployed tokens. Do not claim completion until implemented and verified; never deploy to mainnet as part of testing.
+
+### Standards, input, and supply
+- [ ] Inspect current wallet connection, transaction confirmation, deployment, API, explorer, and existing contract flows before changes; preserve deployed-token compatibility.
+- [ ] Support standards-compliant ERC-20, ERC-721, and ERC-1155 creation; use audited OpenZeppelin implementations where appropriate.
+- [ ] Collect and validate name, symbol, description, supply, decimals (18 by default for ERC-20), logo, category, creator wallet, token type, and initial distribution.
+- [ ] Validate supply ranges and distribution totals with overflow-safe bounds; show maximum supply and distinguish circulating, total, and maximum supply.
+- [ ] Support fixed and controlled mintable supply. Disclose unlimited minting; identify mint authority. If burning is enabled, identify burn authority.
+
+### Permissions and security
+- [ ] Define and disclose owner, mint, burn, pause, blacklist, transfer-restriction, ownership-transfer, and renunciation permissions where supported.
+- [ ] Enforce privileged operations on-chain with appropriate access control and transparent event records; do not rely on frontend-only checks.
+- [ ] Use secure implementations, prevent unauthorized mint/burn, validate inputs, and apply reentrancy protection where relevant.
+- [ ] Add emergency pause only when appropriate. Recommend multisignature ownership for high-value or critical deployments.
+- [ ] Prevent duplicate/conflicting deployments. Never expose private keys, seed phrases, or deployment secrets; never add hidden backdoors or undisclosed administrator privileges.
+- [ ] If transfer fees exist, disclose the percentage and recipient, configure a maximum, limit fee changes transparently, and prevent hidden/unlimited fee increases.
+
+### Network and deployment confirmation
+- [ ] Use GYDSchain chain ID 198282, native gas currency GYDS, and RPC `https://rpc.netlifegy.com`.
+- [ ] Read the explorer URL from existing configuration; do not invent one or substitute for working blockchain infrastructure.
+- [ ] Verify the connected wallet network before preparing a deployment.
+- [ ] Show a pre-deployment confirmation with full token configuration, supply, permissions, estimated gas, creator wallet, applicable fees, and security warnings.
+- [ ] Require explicit user confirmation and wallet confirmation before submitting any deployment transaction.
+
+### Deployment records and token information
+- [ ] Record contract address, transaction hash, deploying wallet, deployment block, and deployment date after a successful deployment.
+- [ ] Verify source code on the configured explorer when available and show verified/unverified status accurately; never claim a token is audited without evidence.
+- [ ] List deployed tokens on the GYDSchain explorer and support import into compatible EVM wallets.
+- [ ] Provide a public token page with logo, name, symbol, address, standard, supply, decimals, creator, deployment date, holder count, transfer history, transactions, mint/burn history, ownership, verification status, permissions, and buy/sell information where supported.
+- [ ] Clearly report unavailable holder/circulation/history data instead of fabricating it.
+
+### Risk warnings, administration, and monitoring
+- [ ] Warn about unlimited minting, centralized ownership, blacklist/transfer restrictions, and high transfer taxes before deployment and before interaction with risky tokens.
+- [ ] Build an authorized management dashboard for statistics, holders/transfers, contract events, and information export.
+- [ ] Gate mint, burn, pause/unpause, and ownership actions by verified on-chain authority and require wallet confirmation for state changes.
+
+### Test-network release gate
+- [ ] Add tests for supply boundaries, permissions, transfers, pause/restriction behavior, fee caps, duplicate-deployment handling, and transaction rejection paths.
+- [ ] Test ERC-20, ERC-721, and ERC-1155 deployment, wallet compatibility, transfers, minting, burning, metadata, explorer indexing, and source verification on a GYDSchain test network before any mainnet release.
+- [ ] Record test evidence and limitations. Mark features working only after relevant tests pass.
+- [ ] Require a separate explicit release decision before mainnet deployment.
+
+### Implementation update — 2026-12-21 (admin access and ERC-20 safeguards)
+- [x] Added admin-managed feature visibility for the explorer modules. Public clients receive only enabled feature IDs; full configuration and toggle operations require the signed admin session.
+- [x] Hid disabled modules from navigation and direct app routes, and gated their corresponding proxied API paths. Gate checks fail closed when the database cannot verify a feature; verified admin JWTs can still manage and access gated APIs.
+- [x] Kept the existing USDT/Chainlink collateral page as an admin-only review draft with a static, non-operational $1.00 demo value; no oracle or collateral action is enabled by this UI.
+- [x] Added the OpenZeppelin ERC-20 deployment review step with RPC gas estimate, token metadata (description/category/optional HTTPS logo), initial allocation disclosure (all to deployer), mint/supply permissions, 0% transfer fee, and no pause/blacklist/address restrictions.
+- [x] Recorded the deployer, transaction hash, deployment block when returned, timestamp, and explicit `unverified` source status in the existing browser-local token registry. Non-TGYD metadata is also sent to the shared coin-settings catalog.
+- [x] Recompiled the ERC-20 artifact for Shanghai and passed 5 Ganache contract tests covering cap, owner mint permissions, ownership transfer, disabled minting, fee-free transfers, holder burns, and invalid initial supply. `npm run typecheck` and `npm run test:deploy-token` also passed.
+- [!] Admin toggle writes and server-side feature checks were not exercised against a live admin session/database in the preview. The preview confirmed guests see only the admin sign-in prompt; the authenticated toggle flow still needs an environment with the API and database available.
+- [!] These gates govern this app and its proxied APIs; they cannot prevent users from accessing public blockchain data through unrelated RPC providers or other explorers.
+- [ ] ERC-721/ERC-1155 creation, holder/transfer indexing, full public token information pages, and contract source verification remain unimplemented.
+- [ ] Deployment records are still browser-local; durable cross-device token records and category metadata need a database-backed registry and deployment.
+- [ ] Multisig ownership, pause/blacklist options, and configurable transfer taxes are intentionally not included in the current ERC-20 template; no tax functions exist, so the template transfer fee is fixed at 0%.
+
+---
+
+# GYD backed-reserve ecosystem — implementation backlog
+
+This is a staged, not-yet-live plan for the requested GYD/USDT collateral system on the existing GYDSchain (chain ID 198282). It does not assert that USDT is deployed on GYDSchain, that any reserve exists, or that any mint, redemption, pool, oracle, or audit has succeeded. Do not enable financial actions or claim backing until the applicable verification, testnet, legal, and independent audit gates pass.
+
+- [!] **1. Verify integrations and custody model:** inspect existing GYD/GYDS contracts, wallet and RPC integration, explorer/indexer, database, and admin authorization. Controlled custody on Ethereum mainnet is the selected direction for canonical USDT; the official Ethereum USD₮ contract address is pinned in the read-only monitor. Still required: independently verify deployed contract code through a configured mainnet RPC and document custody/control evidence. Do not treat a symbol/name as proof of token identity.
+- [!] **2. Reserve monitoring and accounting:** a read-only admin monitor now supports up to 20 configured Ethereum addresses and queries balances at one finalized mainnet block for the expected USDT contract and six decimals. It reports gross observed balances only. Still required: RPC configuration, custody attestations, persisted snapshots, replay-safe deposit/redemption event tracking, liabilities and available/reserved accounting, GYD supply, treasury GYD, and pool separation. Never count unconfirmed or duplicate transfers.
+- [ ] **3. Minting:** require independently verified, finalized collateral evidence; enforce the eligible-value limit and minimum 100% collateralization, two-person/multisig approval, replay protection, pause/fail-closed behavior, and auditable issuance-to-collateral references.
+- [ ] **4. Redemption:** define whether processing is automatic or manual, eligibility, limits, fees, liquidity checks, state machine, and failure/reconciliation handling. Burn or irreversibly lock GYD before any reserve release.
+- [ ] **5. GYD/USDT pool:** use a tested AMM implementation and keep LP funds separate from reserve accounting; expose pool balances, pricing, fees, liquidity shares, volume, and impact without implying LP assets back GYD.
+- [ ] **6. GYDS/GYD pool:** use real on-chain pool prices and do not assume GYDS is worth USD 1; show depth, rates, fee, volume, and impact.
+- [ ] **7. Swap UI and execution:** use on-chain quotes, slippage/minimum-output enforcement at execution, token/network verification, fee disclosure, wallet confirmation, and truthful transaction states/history.
+- [ ] **8. Peg/reserve monitoring:** report measured price, deviation, reserve verification freshness, supply, collateral ratio, and redemption liquidity. Alert on configured thresholds and pause minting when verification fails or backing is insufficient; never claim a guaranteed peg.
+- [ ] **9. Public transparency:** provide downloadable, timestamped reserve reports that separate independently verified on-chain observations from manual assertions and include liabilities, mint/redemption history, and verification time.
+- [ ] **10. Security and release gates:** test authorization, replay/double-counting, reentrancy, pause, arithmetic, decimals, oracle/bridge/custody failures, concurrency, and redemption invariants on testnet. Require independent audit, multisig operations, and a separate explicit release decision before mainnet. Do not deploy unaudited financial contracts.
+- [ ] Apply `scripts/sql/gyd-reserve-schema.sql` manually in pgAdmin only after reviewing it against the actual remote PostgreSQL version/database and taking an appropriate backup. This file only creates accounting schema; it does not connect to or modify a remote database from this workspace.
+- [x] Keep one canonical checklist at lowercase `todo.md`; the former `to-do.md` checklist is merged below and its duplicate file is removed.
+
+## Merged checklist — GYDSchain token details (formerly `to-do.md`)
+
+Requested 2026-12-15. This checklist complements the existing explorer and deployment work and is preserved here so there is one canonical project checklist.
+
+### 1. Inspect and preserve the existing explorer
+- [x] Review token balances, coin settings, network/RPC helpers, wallets, transaction routes, and PostgreSQL indexer.
+- [x] Identify the route conflict: `/tokens/:address` currently looks up a wallet rather than a token contract.
+- [x] Confirm available data: published coin settings and ERC-20 RPC reads. The maintained indexer indexes blocks/transactions but does not provide token transfer/holder analytics; no token market-data provider is integrated.
+- [x] Preserve wallet lookups under `/token-balances/:address`; use `/tokens/:contractAddress` for token details and `/tokens` for the asset list.
+
+### 2. Dynamic overview and contract reads
+- [x] Link listed assets to details; represent native GYDS separately with no invented contract address. GYD/TGYD catalog pages remain informational until a verified contract address is configured.
+- [x] Read deployed ERC-20 name, symbol, decimals, total supply, and optional owner/pause state from the selected network; validate chain ID and deployed bytecode. Unit tests cover these reads; live Mainnet verification remains blocked below.
+- [x] Reuse published descriptions/logos, copy addresses, and show contract/network details.
+- [x] Show loading, retryable errors, invalid-address states, and mobile-friendly layouts.
+- [!] Creator, creation transaction, verified source, maximum/circulating supply, and mint/burn permissions still need trustworthy indexed or registry data. Contract ownership alone does not prove permissions; total supply is not circulating supply. Native genesis allocation is read by `/api/network-supply` from the node's configured genesis file (`GYDS_MAINNET_GENESIS_PATH` / `GYDS_TESTNET_GENESIS_PATH`; defaults `/etc/gyds/genesis.json` and `/etc/gyds-testnet/genesis.json`). The production API must be able to read the node file. This is genesis allocation, not live or circulating supply.
+
+### 3. Connected wallet holdings and actions
+- [x] Read the connected wallet's actual balance with the token's on-chain decimals (`balanceOf` for ERC-20 and `eth_getBalance` for native coin).
+- [x] Add receive/copy address and compatible `wallet_watchAsset` import actions.
+- [x] Add wallet-confirmed ERC-20 transfers with amount/address/network validation and confirmed-transaction links; unit tests cover send validation. Live wallet signing still needs a configured deployed token and wallet.
+- [!] Portfolio USD value and allocation require actual prices for all portfolio assets; do not infer USD value from an intended GYD peg.
+
+### 4. Actual token transaction history
+- [x] Read bounded recent Transfer logs from RPC, classify transfers/mints/burns, add search/type filters and pagination, and link hashes/addresses/blocks to existing details pages; Mainnet also supports indexed pagination.
+- [x] Explain the scanned block range and show unavailable/error states instead of invented activity.
+- [!] Transfer events are indexed from block 0 onward and exposed through a paginated read API, but reorg rollback/replay is not implemented. Contract interactions beyond Transfer, arbitrary event search, timestamp/status enrichment from receipts/blocks, and finality remain unverified; do not treat a mined log as finality proof.
+
+### 5. Market analytics
+- [!] Integrate a provider or actual trading venue that lists these tokens; awaiting the owner's provider/venue details.
+- [x] For native Mainnet GYDS, show the requested `$0.0001 USD` launch reference as a clearly labeled display-only fallback; a configured live market quote takes precedence automatically.
+- [!] Once connected, show price, 24-hour change, market cap, volume and historical price/volume/market-cap charts with 24H, 7D, 1M, 3M, 1Y, ALL filters. Show honest unavailable states until real data exists.
+
+### 6. Holder analytics and tokenomics
+- [!] Implement full Transfer indexing with reorg handling, checkpointing, mint/burn accounting, pagination and exact integer balances, then expose holder count, top 10, supply percentages and distribution.
+- [!] Allocation, vesting, circulating/maximum supply, reserves/redemption, staking, audits and oracles require verified contracts or reliable published records. Do not invent or claim these integrations.
+
+### 7. Verification and rollout
+- [x] Add and run focused tests for chain identity, contract validation, decimals, transfer classification and send rules (16 token-detail tests pass).
+- [!] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers. Supply navigation and the missing-node fallback were checked at 369×509 and 1280×800; the native Mainnet GYDS details route renders the `$0.0001 USD` display-only fallback. No readable production genesis file is available in this preview, and wallet-confirmed ERC-20 success remains unverified until a deployed address and wallet RPC are available.
+- [x] Root type-check passes; `npm run test:gyd` passes all 23 local protocol tests, including OracleRouter and CollateralVault.
+- [!] The explorer test suite has 67 passing tests; two API/database-dependent suites could not load because `DATABASE_URL` is not configured in this workspace.
+- [!] Verify real deployed token contracts on Mainnet chain ID 198282 once a working RPC and deployed token address are available. Mocked checks are not live-chain verification.
+- [!] Deploy updated explorer/API code to the separate production server and verify wallet-signed sends there; production host access and wallet approval are not available here.
+
+## Additional admin-managed network RPC settings — 2026-12-21
+- [x] Add admin-managed, persistent RPC settings for EVM, Solana, and other networks without implying chain-specific explorer, swap, or pool support.
+- [x] Validate public HTTPS RPC endpoints server-side and restrict writes to authenticated admins.
+- [x] Add an idempotent pgAdmin SQL seed file: `scripts/sql/additional-network-rpc-settings.sql`.
+- [x] Configure Vercel SPA rewrites so direct refreshes on client routes serve the app entry point.
+- [ ] Run the SQL seed on the remote PostgreSQL database before deploying the API change; this workspace cannot access that database.

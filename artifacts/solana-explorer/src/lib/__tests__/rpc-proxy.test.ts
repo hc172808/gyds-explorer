@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Request, Response } from "express";
 
-vi.mock("../../../../api-server/node_modules/@workspace/db/src/index.ts", () => ({ db: { select: () => { throw new Error("Catalog unavailable"); } } }));
+vi.mock("@workspace/db", () => ({ db: { select: () => { throw new Error("Catalog unavailable"); } } }));
 import router from "../../../../api-server/src/routes/rpc";
 
 async function request(body: unknown, headers: Record<string, string> = {}) {

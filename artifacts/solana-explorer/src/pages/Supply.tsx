@@ -3,7 +3,8 @@ import { Coins, ArrowLeft } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getNetworkStats } from "@/lib/rpc";
-import { GYD_COIN, getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
+import { formatUnitsRaw, GYD_COIN, getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
+import { fetchGenesisSupply } from "@/lib/networkApi";
 import { useNetwork } from "@/contexts/NetworkContext";
 
 const Supply = () => {
@@ -15,6 +16,20 @@ const Supply = () => {
     queryFn: getNetworkStats,
     refetchInterval: 10000,
   });
+  const genesisSupply = useQuery({
+    queryKey: ["genesisSupply", networkType],
+    queryFn: () => fetchGenesisSupply(networkType === "testnet" ? "testnet" : "mainnet"),
+    enabled: networkType !== "custom",
+    retry: false,
+    refetchInterval: 60000,
+  });
+  const genesisSupplyValue = networkType === "custom"
+    ? "Not available from custom RPC"
+    : genesisSupply.isLoading
+      ? "Loading from node API..."
+      : genesisSupply.data
+        ? `${formatUnitsRaw(genesisSupply.data.rawSupply, genesisSupply.data.decimals, { grouping: true })} ${nativeCoin.symbol}`
+        : "Unavailable from node API";
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -40,7 +55,7 @@ const Supply = () => {
             { label: "Token Symbol", value: nativeCoin.symbol },
             { label: "Decimals", value: String(nativeCoin.decimals) },
             { label: "Type", value: "Native Coin" },
-            { label: "Genesis Supply Target", value: networkType === "testnet" ? "1,000,000 TGYDS" : networkType === "mainnet" ? "3,000,000,000 GYDS (fresh genesis only)" : "Not available from RPC" },
+            { label: "Genesis Supply Target", value: genesisSupplyValue },
             ...(networkType === "testnet" ? [{ label: "Admin Genesis Allocation", value: "5,000 TGYDS (configured in the node environment)" }] : []),
             { label: "Current Block Height", value: isLoading ? "..." : stats?.blockNumber.toLocaleString() ?? "—" },
             { label: "Chain ID", value: String(network.chainId ?? (isLoading ? "..." : (stats?.chainId ?? "—"))) },

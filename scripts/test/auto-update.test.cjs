@@ -6,6 +6,7 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
 const files = {
   installer: readFileSync(path.join(root, "scripts/install-auto-update.sh"), "utf8"),
+  updateScript: readFileSync(path.join(root, "update.sh"), "utf8"),
   api: readFileSync(path.join(root, "artifacts/api-server/src/routes/system-settings.ts"), "utf8"),
   legacyApi: readFileSync(path.join(root, "scripts/legacy-auto-update-routes.cjs"), "utf8"),
   adminUi: readFileSync(path.join(root, "artifacts/solana-explorer/src/pages/AdminDashboard.tsx"), "utf8"),
@@ -24,4 +25,22 @@ test("monthly auto-update scheduler, API, UI, and guides use day 15", () => {
   assert.match(files.serverGuide, /15th of each month at 03:00/);
   assert.match(files.projectGuide, /15th at 03:00 America\/Guyana time/);
   assert.match(files.todo, /on the 15th of each month at 03:00/i);
+});
+
+test("manual update installs the scheduler and the API detects the installed timer", () => {
+  assert.match(files.updateScript, /scripts\/install-auto-update\.sh/);
+  assert.match(files.api, /existsSync\(AUTO_UPDATE_TIMER_FILE\)/);
+  assert.match(files.api, /if \(!isAutoUpdateSchedulerInstalled\(\)\)/);
+  assert.doesNotMatch(files.api, /AUTO_UPDATE_SCHEDULER_AVAILABLE/);
+});
+
+test("application updates always install, rebuild, restart, and check service health", () => {
+  assert.doesNotMatch(files.updateScript, /--skip-deps|--skip-build|--no-restart/);
+  assert.match(files.updateScript, /npm install --legacy-peer-deps/);
+  assert.match(files.updateScript, /npm run build --workspace=@workspace\/solana-explorer/);
+  assert.match(files.updateScript, /npm run build --workspace=@workspace\/api-server/);
+  assert.match(files.updateScript, /pm2 restart gyds-api --update-env/);
+  assert.match(files.updateScript, /nginx -t \|\| err/);
+  assert.match(files.updateScript, /\$\{HEALTH_CHECK\}.*\|\| err/s);
+  assert.doesNotMatch(files.updateScript, /Skipping frontend build|Skipping service restart/);
 });

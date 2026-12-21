@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BrowserProvider, ContractFactory, JsonRpcProvider, Contract } from "ethers";
+import { BrowserProvider, ContractFactory, JsonRpcProvider, Contract, formatUnits } from "ethers";
 import TOKEN_ARTIFACT from "./gyds-token-artifact.json";
 import TGYD_TOKEN_ARTIFACT from "./tgyd-token-artifact.json";
 import { getEthereumProvider, getEthereumProviderForAccount } from "./ethereumProvider";
@@ -21,6 +21,8 @@ export interface DeployResult {
   supply: string;
   mintable: boolean;
   maxSupply?: string;
+  deployer: string;
+  deploymentBlock: number | null;
   deployedAt: string;
 }
 
@@ -30,8 +32,29 @@ export interface DeployParams {
   decimals: number;
   initialSupply: string;
   mintable: boolean;
-  maxSupply?: string;
+  maxSupply: string;
   expectedDeployer?: string;
+}
+
+export async function estimateTokenDeploymentFee(params: DeployParams, rpcUrl: string): Promise<{ gasLimit: string; estimatedNativeFee: string }> {
+  if (!params.expectedDeployer) throw new Error("An authenticated deployer wallet is required for gas estimation.");
+  const isTgyd = params.symbol.trim().toUpperCase() === "TGYD";
+  const artifact = isTgyd ? TGYD_TOKEN_ARTIFACT : TOKEN_ARTIFACT;
+  const factory = new ContractFactory(artifact.abi, artifact.bytecode);
+  const deployment = isTgyd
+    ? await factory.getDeployTransaction(params.name, params.symbol, params.decimals, BigInt(params.initialSupply), BigInt(params.maxSupply), params.mintable)
+    : await factory.getDeployTransaction(params.name, params.symbol, params.decimals, BigInt(params.initialSupply), BigInt(params.maxSupply), params.mintable);
+  const provider = new JsonRpcProvider(rpcUrl, undefined, { batchMaxCount: 1 });
+  const [gasLimit, feeData] = await Promise.all([
+    provider.estimateGas({ ...deployment, from: params.expectedDeployer }),
+    provider.getFeeData(),
+  ]);
+  const feePerGas = feeData.maxFeePerGas ?? feeData.gasPrice;
+  if (feePerGas === null) throw new Error("The selected RPC did not return a gas price.");
+  return {
+    gasLimit: gasLimit.toString(),
+    estimatedNativeFee: formatUnits(gasLimit * feePerGas, 18),
+  };
 }
 
 export function getTokenDeploymentNetworkError(
@@ -40,6 +63,9 @@ export function getTokenDeploymentNetworkError(
   selectedChainId: number | null,
 ): string | null {
   const normalizedSymbol = symbol.trim().toUpperCase();
+  if (networkType === "custom" || (selectedChainId !== NETWORK_CHAIN_IDS.mainnet && selectedChainId !== NETWORK_CHAIN_IDS.testnet)) {
+    return "Token contracts can only be deployed to the configured GYDSChain Mainnet or Testnet.";
+  }
   if (normalizedSymbol === "GYD" && (
     networkType !== "mainnet" ||
     selectedChainId !== NETWORK_CHAIN_IDS.mainnet
@@ -116,8 +142,14 @@ export function useTokenDeploy(
         selectedChainId,
       );
       if (networkError) throw new Error(networkError);
-      if (isTgyd && (!params.maxSupply || BigInt(params.initialSupply) > BigInt(params.maxSupply))) {
-        throw new Error("TGYD requires a valid supply cap at least as large as its initial supply.");
+      if (!/^\d+$/.test(params.initialSupply) || !/^\d+$/.test(params.maxSupply)) {
+        throw new Error("Initial and maximum supply must be whole-token integers.");
+      }
+      if (BigInt(params.maxSupply) <= 0n || BigInt(params.initialSupply) > BigInt(params.maxSupply)) {
+        throw new Error("Maximum supply must be positive and at least as large as the initial supply.");
+      }
+      if (isTgyd && BigInt(params.maxSupply) !== 1_000_000n) {
+        throw new Error("TGYD requires its fixed 1,000,000-token supply cap.");
       }
 
       // Request accounts
@@ -203,6 +235,7 @@ export function useTokenDeploy(
           params.symbol,
           params.decimals,
           BigInt(params.initialSupply),
+          BigInt(params.maxSupply),
           params.mintable,
         );
 
@@ -212,6 +245,7 @@ export function useTokenDeploy(
 
     await contract.waitForDeployment();
     const addr = await contract.getAddress();
+    const deploymentReceipt = await contract.deploymentTransaction()?.wait();
     setContractAddress(addr);
     setStatus("success");
 
@@ -224,6 +258,8 @@ export function useTokenDeploy(
       supply:          params.initialSupply,
       mintable:        params.mintable,
       ...(isTgyd ? { maxSupply: params.maxSupply } : {}),
+      deployer: signer.address,
+      deploymentBlock: deploymentReceipt?.blockNumber ?? null,
       deployedAt:      new Date().toISOString(),
     };
   };

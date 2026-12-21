@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { DEFAULT_PRIMARY_RPC, fixedRpcEndpoint, NETWORK_CHAIN_IDS, setSelectedNetworkConfig, type NetworkType } from "@/lib/networkConfig";
+import { DEFAULT_PRIMARY_RPC, fixedRpcEndpoint, isValidHttpRpcUrl, NETWORK_CHAIN_IDS, setSelectedNetworkConfig, type NetworkType } from "@/lib/networkConfig";
 
 export type { NetworkType } from "@/lib/networkConfig";
 const DEFAULT_NETWORK_TYPE: NetworkType = "mainnet";
@@ -117,7 +117,7 @@ export const NetworkProvider = ({ children }: { children: ReactNode }) => {
     custom: {
       name: "Custom RPC",
       type: "custom",
-      rpcEndpoints: customRpcUrl.trim() ? [customRpcUrl.trim()] : [],
+      rpcEndpoints: isValidHttpRpcUrl(customRpcUrl) ? [customRpcUrl.trim()] : [],
       chainId: null,
     },
   };

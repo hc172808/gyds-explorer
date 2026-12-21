@@ -8,8 +8,8 @@ const router = Router();
 const SYMBOL_PATTERN = /^[A-Za-z0-9]{1,20}$/;
 const CORE_COIN_DECIMALS: Record<string, number> = { GYDS: 18, GYD: 6 };
 const DEFAULT_COIN_SETTINGS = [
-  { symbol: "GYDS", name: "GYDSChain", decimals: 18, contractAddress: null, logoUrl: "/assets/gyds-logo.svg", description: "Native coin of the GYDS network." },
-  { symbol: "GYD", name: "GYD", decimals: 6, contractAddress: null, logoUrl: "/assets/gyd-logo.svg", description: "Stablecoin of the GYDS network." },
+  { symbol: "GYDS", name: "GYDSChain", decimals: 18, contractAddress: null, logoUrl: "/assets/gyds-logo.png", description: "Native coin of the GYDS network." },
+  { symbol: "GYD", name: "GYD", decimals: 6, contractAddress: null, logoUrl: "/assets/gyd-logo.png", description: "Stablecoin of the GYDS network." },
 ];
 
 function withCoreCoinDecimals<T extends { symbol: string; decimals: number }>(setting: T): T {

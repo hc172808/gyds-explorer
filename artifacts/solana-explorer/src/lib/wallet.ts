@@ -36,7 +36,7 @@ export const GYDS_NETWORK: WalletNetworkConfig = {
     decimals: 18,
   },
   blockExplorerUrl: DEFAULT_EXPLORER_URL,
-  iconUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || `${DEFAULT_EXPLORER_URL}/assets/gyds-logo.svg`,
+  iconUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || `${DEFAULT_EXPLORER_URL}/assets/gyds-logo.png`,
 };
 
 export function createWalletNetworkConfig(networkType: NetworkType, chainId: bigint): WalletNetworkConfig {
@@ -63,7 +63,14 @@ export const GYD_TOKEN = {
   address: import.meta.env.VITE_GYD_TOKEN_ADDRESS || "",
   symbol: import.meta.env.VITE_GYD_SYMBOL || "GYD",
   decimals: Number(import.meta.env.VITE_GYD_DECIMALS || 6),
-  image: import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.svg",
+  image: import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.png",
+} as const;
+
+export const TGYD_TOKEN = {
+  address: import.meta.env.VITE_TGYD_TOKEN_ADDRESS || "",
+  symbol: "TGYD",
+  decimals: 6,
+  image: import.meta.env.VITE_TGYD_LOGO_URL || "/assets/gyd-logo.png",
 } as const;
 
 export function getRpcUrls(primaryRpc: string, secondaryRpc?: string): string[] {
@@ -374,7 +381,7 @@ export async function addTokenToWallet(
       },
     }],
   });
-  if (accepted === false) throw new Error("The wallet declined the token import.");
+  if (accepted !== true) throw new Error("The wallet did not confirm the token import.");
 }
 
 export async function addGydToken(provider = getEthereumProvider()) {

@@ -4,6 +4,7 @@ const {
   normalizeRpcUrl,
   assertExpectedChainId,
   advanceIndexedBlock,
+  decodeTransferLog,
   withTransaction,
 } = require("../helpers");
 
@@ -21,6 +22,34 @@ test("indexer accepts only its configured chain ID", () => {
 test("indexer cursor advances one successfully indexed block at a time", () => {
   assert.equal(advanceIndexedBlock(100, 101), 101);
   assert.throws(() => advanceIndexedBlock(100, 102), /Refusing to skip blocks/);
+});
+
+test("decodes and validates indexed ERC-20 Transfer logs without losing base-unit precision", () => {
+  const log = decodeTransferLog({
+    address: "0x1111111111111111111111111111111111111111",
+    topics: [
+      "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+      `0x${"0".repeat(24)}2222222222222222222222222222222222222222`,
+      `0x${"0".repeat(24)}3333333333333333333333333333333333333333`,
+    ],
+    data: "0x00000000000000000000000000000000000000000000000000000000000004d2",
+    transactionHash: `0x${"a".repeat(64)}`,
+    blockNumber: "0x10",
+    transactionIndex: "0x2",
+    logIndex: "0x3",
+  });
+  assert.deepEqual(log, {
+    tokenAddress: "0x1111111111111111111111111111111111111111",
+    transactionHash: `0x${"a".repeat(64)}`,
+    logIndex: 3,
+    blockNumber: 16,
+    transactionIndex: 2,
+    fromAddress: "0x2222222222222222222222222222222222222222",
+    toAddress: "0x3333333333333333333333333333333333333333",
+    amount: "1234",
+  });
+  assert.equal(decodeTransferLog({ ...log, removed: true }), null);
+  assert.equal(decodeTransferLog({ ...log, topics: [] }), null);
 });
 
 test("database transaction commits and releases its client on success", async () => {

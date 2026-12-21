@@ -144,7 +144,7 @@ const WalletOnboarding = () => {
     <div className="container mx-auto max-w-5xl px-4 py-10">
       <div className="mb-8 max-w-2xl">
         <div className="flex items-center gap-3 mb-4">
-          <img src="/assets/gyds-logo.svg" alt="GYDSChain" className="h-12 w-12 rounded-2xl" />
+          <img src="/assets/gyds-logo.png" alt="GYDSChain" className="h-12 w-12 rounded-2xl" />
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-primary">Wallet setup</p>
           <h1 className="text-3xl font-bold">Add {walletNetwork.chainName} to your wallet</h1>
@@ -165,7 +165,7 @@ const WalletOnboarding = () => {
               <h2 className="text-xl font-semibold">Add the network</h2>
               <p className="text-sm text-muted-foreground mt-1">Native coin: GYDS</p>
             </div>
-            <img src="/assets/gyds-logo.svg" alt="" className="h-11 w-11 rounded-xl" />
+            <img src="/assets/gyds-logo.png" alt="" className="h-11 w-11 rounded-xl" />
           </div>
           <Button
             onClick={handleNetwork}
@@ -209,7 +209,7 @@ const WalletOnboarding = () => {
               <h2 className="text-xl font-semibold">Import GYD</h2>
               <p className="text-sm text-muted-foreground mt-1">ERC-20 token on GYDSChain</p>
             </div>
-            <img src="/assets/gyd-logo.svg" alt="" className="h-11 w-11 rounded-xl" />
+            <img src="/assets/gyd-logo.png" alt="" className="h-11 w-11 rounded-xl" />
           </div>
           <Button onClick={handleToken} disabled={busy !== null || !isGydConfigured()} variant="outline" className="w-full gap-2">
             {tokenAdded ? <CheckCircle2 className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />}

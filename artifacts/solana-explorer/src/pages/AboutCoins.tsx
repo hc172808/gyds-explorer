@@ -6,28 +6,47 @@ import { fetchCoinSettings, type CoinSetting } from "@/lib/networkApi";
 import { Button } from "@/components/ui/button";
 import { useNetwork } from "@/contexts/NetworkContext";
 import { getNativeCoinForNetwork, getTokenCoinForNetwork } from "@/lib/coins";
+import { GYD_TOKEN, TGYD_TOKEN } from "@/lib/wallet";
 
 function fallbackCoins(networkType: "mainnet" | "testnet" | "custom"): CoinSetting[] {
   const native = getNativeCoinForNetwork(networkType);
   const token = getTokenCoinForNetwork(networkType);
+  const configuredToken = networkType === "mainnet" ? GYD_TOKEN : networkType === "testnet" ? TGYD_TOKEN : null;
   return [
     {
       symbol: native.symbol,
       name: native.name,
       decimals: native.decimals,
       contractAddress: null,
-      logoUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || "/assets/gyds-logo.svg",
+      logoUrl: import.meta.env.VITE_NATIVE_COIN_LOGO_URL || "/assets/gyds-logo.png",
       description: native.description,
     },
     ...(token ? [{
       symbol: token.symbol,
       name: token.name,
-      decimals: token.decimals,
-      contractAddress: null,
-      logoUrl: import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.svg",
+      decimals: configuredToken?.decimals ?? token.decimals,
+      contractAddress: configuredToken?.address || null,
+      logoUrl: configuredToken?.image || import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.png",
       description: token.description,
     }] : []),
   ];
+}
+
+function mergePublishedCoins(published: CoinSetting[], defaults: CoinSetting[]): CoinSetting[] {
+  const publishedBySymbol = new Map(published.map((coin) => [coin.symbol.toLowerCase(), coin]));
+  const defaultSymbols = new Set(defaults.map((coin) => coin.symbol.toLowerCase()));
+  const configured = defaults.map((fallback) => {
+    const coin = publishedBySymbol.get(fallback.symbol.toLowerCase());
+    if (!coin) return fallback;
+    return {
+      ...fallback,
+      ...coin,
+      contractAddress: coin.contractAddress || fallback.contractAddress,
+      logoUrl: coin.logoUrl || fallback.logoUrl,
+      description: coin.description || fallback.description,
+    };
+  });
+  return [...configured, ...published.filter((coin) => !defaultSymbols.has(coin.symbol.toLowerCase()))];
 }
 
 export default function AboutCoins() {
@@ -48,10 +67,8 @@ export default function AboutCoins() {
     setLoading(true);
     try {
       const settings = await fetchCoinSettings();
-      if (settings.length) {
-        setCoins(settings);
-        setApiAvailable(true);
-      }
+      setCoins(mergePublishedCoins(settings, fallbackCoins(networkType)));
+      setApiAvailable(true);
     } catch {
       setApiAvailable(false);
     } finally {
@@ -102,10 +119,10 @@ export default function AboutCoins() {
           {coins.map((coin) => (
             <article key={coin.symbol} className="rounded-2xl border border-border bg-card p-6 glow-card">
               <div className="flex items-start gap-4">
-                <img src={coin.logoUrl || "/assets/gyds-logo.svg"} alt="" className="h-14 w-14 rounded-2xl border border-border bg-secondary object-cover" />
+                <img src={coin.logoUrl || "/assets/gyds-logo.png"} alt="" className="h-14 w-14 rounded-2xl border border-border bg-secondary object-cover" />
                 <div>
                   <p className="text-xs uppercase tracking-[0.2em] text-primary">{coin.symbol}</p>
-                  <h2 className="mt-1 text-2xl font-semibold">{coin.contractAddress || coin.symbol === nativeCoin.symbol ? <Link to={`/tokens/${coin.contractAddress || "native"}`} className="hover:text-primary">{coin.name}</Link> : coin.name}</h2>
+                  <h2 className="mt-1 text-2xl font-semibold">{coin.contractAddress || coin.symbol === nativeCoin.symbol || coin.symbol === tokenCoin?.symbol ? <Link to={`/tokens/${coin.contractAddress || (coin.symbol === nativeCoin.symbol ? "native" : coin.symbol.toLowerCase())}`} className="hover:text-primary">{coin.name}</Link> : coin.name}</h2>
                   <p className="mt-1 text-xs text-muted-foreground">{coin.decimals} decimal places</p>
                 </div>
               </div>
