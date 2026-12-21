@@ -20,7 +20,7 @@
     "replit:dev": "bash scripts/replit-dev.sh",
     "typecheck:libs": "tsc --build",
     "typecheck": "bash scripts/typecheck-all.sh",
-    "test": "npm run test --workspace=@workspace/solana-explorer && npm run test:indexer && npm run test:node-setup && npm run test:auto-update && npm run test:deploy-token",
+    "test": "npm run test --workspace=@workspace/solana-explorer && npm run test:indexer && npm run test:node-setup && npm run test:auto-update && npm run test:deploy-token && npm run test:gyd",
     "test:gyd": "node --test --test-concurrency=1 scripts/test/gyd-protocol.test.cjs",
     "test:indexer": "node --test indexer/test/*.test.js",
     "test:node-setup": "node --test scripts/test/node-setup.test.cjs",

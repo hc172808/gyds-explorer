@@ -66,6 +66,13 @@ export const GYD_TOKEN = {
   image: import.meta.env.VITE_GYD_LOGO_URL || "/assets/gyd-logo.svg",
 } as const;
 
+export const TGYD_TOKEN = {
+  address: import.meta.env.VITE_TGYD_TOKEN_ADDRESS || "",
+  symbol: "TGYD",
+  decimals: 6,
+  image: import.meta.env.VITE_TGYD_LOGO_URL || "/assets/gyd-logo.svg",
+} as const;
+
 export function getRpcUrls(primaryRpc: string, secondaryRpc?: string): string[] {
   return [primaryRpc, secondaryRpc]
     .map((url) => {

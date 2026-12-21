@@ -31,7 +31,7 @@ export const GYD_COIN: NativeCoin = {
   name: "GYD",
   decimals: 6,
   isStablecoin: true,
-  description: "Stablecoin of the GYDS network",
+  description: "Six-decimal GYD protocol token; collateral backing and redemption are not verified.",
 };
 
 export const TGYDS_COIN: NativeCoin = {

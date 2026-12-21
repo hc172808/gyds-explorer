@@ -1729,8 +1729,8 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [x] Record architecture and reserve formulas in docs/gyd/ARCHITECTURE.md and RESERVE_ACCOUNTING.md.
 
 ## Stage 2 — Local contract foundations
-- [ ] Compile and execute tests for isolated GYDToken: fixed name/symbol, 6 decimals, zero initial supply, immutable contract-only controller, allowance-based burning, role-separated pause/recovery, mint/burn events, no administrator minting.
-- [ ] Compile and execute tests for ReserveMath: verified-price input interface, decimal normalization, haircuts, 100% minimum, 110% preferred issuance capacity, burned pending liabilities, conservative rounding, redemption fees.
+- [x] Compile and execute tests for isolated GYDToken: fixed name/symbol, 6 decimals, zero initial supply, immutable contract-only controller, allowance-based burning, role-separated pause/recovery, mint/burn events, no administrator minting. `npm run test:gyd` passed.
+- [x] Compile and execute tests for ReserveMath: verified-price input interface, decimal normalization, haircuts, 100% minimum, 110% preferred issuance capacity, burned pending liabilities, conservative rounding, redemption fees. `npm run test:gyd` passed.
 - [ ] Add fuzz/invariant transaction-sequence tests; arithmetic tests alone do not establish protocol solvency.
 
 ## Stage 3 — Registry, custody and pricing
@@ -1773,3 +1773,11 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [!] Local-to-staging rollout requires working RPC, configured contracts/collateral/oracles and governance addresses. Production host access and approved wallet signatures are not available here.
 - [!] Mainnet/public issuance stays prohibited until explicit human approval, verified collateral, operational oracles/redemption, tested reserves, multisignature, independent audit and legal/custody readiness.
 - [ ] Final delivery report: inspected architecture; created/modified files; contracts/APIs/migrations/pages/wallet/oracle/collateral status; exact test results; security findings; readiness/dependencies; classify every feature as COMPLETED AND TESTED, IMPLEMENTED BUT NOT TESTED, BLOCKED BY EXTERNAL DEPENDENCY or NOT YET IMPLEMENTED.
+
+### Implementation update — 2026-12-20
+- [x] Token catalog cards open network-specific details for GYDS, GYD, TGYDS, and TGYD; GYD/TGYD show honest contract-unavailable states until their deployment addresses are configured. Added optional `VITE_TGYD_TOKEN_ADDRESS` deployment configuration.
+- [x] The auto-update API detects the installed systemd timer directly, so `update.sh` installing the timer makes the protected Admin switch available without a separately injected environment flag.
+- [x] Added the GYD contract/math simulation suite to the root `npm test` script. `npm run test:gyd` compiled and passed 14 Ganache tests.
+- [!] Full `npm test` is blocked in this workspace because database-backed API tests require `DATABASE_URL`; focused token and auto-update tests passed.
+- [!] Live Admin toggle/scheduled update behavior still needs verification on the Ubuntu deployment with its PostgreSQL configuration and systemd timer.
+- [!] Remaining GYD protocol stages require verified collateral contracts and backing evidence, available oracle feeds, governance/timelock addresses, and finalized redemption policy. No live GYD deployment or issuance was performed; Mainnet remains blocked pending external security, legal, custody, and explicit deployment approval.

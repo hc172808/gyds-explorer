@@ -6,13 +6,13 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 - [x] Review token balances, coin settings, network/RPC helpers, wallets, transaction routes, and PostgreSQL indexer.
 - [x] Identify the route conflict: `/tokens/:address` currently looks up a wallet rather than a token contract.
 - [x] Confirm available data: published coin settings and ERC-20 RPC reads. The maintained indexer indexes blocks/transactions but does not provide token transfer/holder analytics; no token market-data provider is integrated.
-- [ ] Preserve wallet lookups under `/token-balances/:address`; use `/tokens/:contractAddress` for token details and `/tokens` for the asset list.
+- [x] Preserve wallet lookups under `/token-balances/:address`; use `/tokens/:contractAddress` for token details and `/tokens` for the asset list.
 
 ## 2. Dynamic overview and contract reads
-- [ ] Link listed assets to details; represent native GYDS separately with no invented contract address.
-- [ ] Read deployed ERC-20 name, symbol, decimals, total supply, and optional owner/pause state from the selected network; validate chain ID and deployed bytecode.
-- [ ] Reuse published descriptions/logos, copy addresses, and show contract/network details.
-- [ ] Show loading, retryable errors, invalid-address states, and mobile-friendly layouts.
+- [x] Link listed assets to details; represent native GYDS separately with no invented contract address. GYD/TGYD catalog pages remain informational until a verified contract address is configured.
+- [x] Read deployed ERC-20 name, symbol, decimals, total supply, and optional owner/pause state from the selected network; validate chain ID and deployed bytecode. Unit tests cover these reads; live Mainnet verification remains blocked below.
+- [x] Reuse published descriptions/logos, copy addresses, and show contract/network details.
+- [x] Show loading, retryable errors, invalid-address states, and mobile-friendly layouts.
 - [!] Creator, creation transaction, verified source, maximum/circulating supply, mint/burn permissions, and native supply need trustworthy indexed or registry data. Contract ownership alone does not prove permissions; total supply is not circulating supply.
 
 ## 3. Connected wallet holdings and actions

@@ -718,6 +718,9 @@ VITE_GYD_TOKEN_ADDRESS=${GYD_TOKEN_ADDRESS:-}
 VITE_GYD_SYMBOL=GYD
 VITE_GYD_DECIMALS=6
 VITE_GYD_LOGO_URL=/assets/gyd-logo.svg
+# Optional Testnet token metadata; do not set before verifying the Testnet deployment.
+VITE_TGYD_TOKEN_ADDRESS=${TGYD_TOKEN_ADDRESS:-}
+VITE_TGYD_LOGO_URL=/assets/gyd-logo.svg
 
 # ---------- Optional ----------
 API_RATE_LIMIT=100

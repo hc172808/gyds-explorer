@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { systemSettingsTable } from "@workspace/db/schema";
@@ -13,6 +14,11 @@ const router = Router();
 const AUTO_UPDATE_KEY = "auto_update_enabled";
 const AUTO_UPDATE_SCHEDULE = "15th of each month at 03:00";
 const AUTO_UPDATE_TIME_ZONE = "America/Guyana";
+const AUTO_UPDATE_TIMER_FILE = "/etc/systemd/system/gyds-explorer-auto-update.timer";
+
+function isAutoUpdateSchedulerInstalled() {
+  return existsSync(AUTO_UPDATE_TIMER_FILE);
+}
 
 // Wallet-facing URLs are intentionally separate from private node upstreams.
 export function validateWalletRpcUrls(value: unknown): string[] {
@@ -80,7 +86,7 @@ router.put("/wallet-rpc", requireAdmin, async (req: AdminRequest, res) => {
 function makeResponse(enabled: boolean, updatedAt: Date | null) {
   return {
     enabled,
-    schedulerInstalled: process.env.AUTO_UPDATE_SCHEDULER_AVAILABLE === "true",
+    schedulerInstalled: isAutoUpdateSchedulerInstalled(),
     schedule: AUTO_UPDATE_SCHEDULE,
     timeZone: AUTO_UPDATE_TIME_ZONE,
     updatedAt: updatedAt?.toISOString() ?? null,
@@ -110,7 +116,7 @@ router.put("/auto-update", requireAdmin, async (req: AdminRequest, res): Promise
     res.status(400).json({ error: input.error.message });
     return;
   }
-  if (process.env.AUTO_UPDATE_SCHEDULER_AVAILABLE !== "true") {
+  if (!isAutoUpdateSchedulerInstalled()) {
     res.status(503).json({
       error: "The monthly update timer is not installed on this server. Run the Ubuntu update script first.",
     });
