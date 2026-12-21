@@ -6,18 +6,26 @@ const solc = require('solc');
 const ganache = require('ganache');
 const { BrowserProvider, ContractFactory, MaxUint256 } = require('ethers');
 const root = path.resolve(__dirname, '../..');
-let rpc, provider, governance, user, pauser, controller, token, math, compiled;
+let rpc, provider, governance, user, pauser, controller, token, math, registry, mockCollateral, mockFeed, compiled;
 const U = 10n ** 18n;
 const G = 10n ** 6n;
 const harness = `// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 import {GYDToken} from "contracts/gyd/GYDToken.sol";
 import {ReserveMath} from "contracts/gyd/ReserveMath.sol";
+import {CollateralRegistry} from "contracts/gyd/CollateralRegistry.sol";
 // TEST ONLY: deliberately bypasses production controller reserve checks.
 contract ControllerHarness {
+ function getMinDelay() external pure returns(uint256) { return 1; }
  function mint(GYDToken t,address to,uint256 amount) external { t.mint(to,amount); }
  function burn(GYDToken t,address from,uint256 amount) external { t.burnFrom(from,amount); }
+ function register(CollateralRegistry r,string calldata name,string calldata symbol,address token,address feed,uint8 d,uint16 h,uint16 a,uint256 dep,uint256 mintLimit) external { r.registerCollateral(name,symbol,token,feed,d,h,a,dep,mintLimit); }
+ function updateOperations(CollateralRegistry r,address token,bool deposits,bool redemptions) external { r.setOperations(token,deposits,redemptions); }
+ function updateRisk(CollateralRegistry r,address token,address feed,uint16 h,uint16 a,uint256 dep,uint256 mintLimit) external { r.updateRiskParameters(token,feed,h,a,dep,mintLimit); }
+ function resumeCollateral(CollateralRegistry r,address token) external { r.resume(token); }
 }
+contract MockCollateral {}
+contract MockPriceFeed {}
 contract MathHarness {
  function value(uint256 b,uint8 d,uint256 p,uint256 h) external pure returns(uint256){return ReserveMath.riskAdjustedValue(b,d,p,h);}
  function capacity(uint256 r,uint256 l,uint256 s,uint256 t) external pure returns(uint256){return ReserveMath.mintCapacity(r,l,s,t);}
@@ -25,7 +33,7 @@ contract MathHarness {
  function redeem(uint256 a,uint8 d,uint256 p,uint256 f) external pure returns(uint256){return ReserveMath.redemptionOutput(a,d,p,f);}
 }`;
 before(async () => {
- const sources = Object.fromEntries(['GYDToken.sol', 'ReserveMath.sol'].map(n => [`contracts/gyd/${n}`, {content:fs.readFileSync(path.join(root,'contracts/gyd',n),'utf8')} ]));
+ const sources = Object.fromEntries(['GYDToken.sol', 'ReserveMath.sol', 'CollateralRegistry.sol'].map(n => [`contracts/gyd/${n}`, {content:fs.readFileSync(path.join(root,'contracts/gyd',n),'utf8')} ]));
  sources['Harness.sol'] = {content:harness};
  compiled = JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources,settings:{evmVersion:'paris',optimizer:{enabled:true,runs:200},outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}}), {import: n => { try { return {contents:fs.readFileSync(require.resolve(n,{paths:[root]}),'utf8')}; } catch {return {error:`Missing import ${n}`};} }}));
  assert.deepEqual((compiled.errors || []).filter(e=>e.severity==='error'), [], 'Solidity compile errors');
@@ -35,6 +43,9 @@ before(async () => {
  controller = await deploy('Harness.sol','ControllerHarness',governance,[]);
  math = await deploy('Harness.sol','MathHarness',governance,[]);
  token = await deploy('contracts/gyd/GYDToken.sol','GYDToken',governance,[await controller.getAddress(),await governance.getAddress(),await pauser.getAddress()]);
+ registry = await deploy('contracts/gyd/CollateralRegistry.sol','CollateralRegistry',governance,[await controller.getAddress(),await pauser.getAddress()]);
+ mockCollateral = await deploy('Harness.sol','MockCollateral',governance,[]);
+ mockFeed = await deploy('Harness.sol','MockPriceFeed',governance,[]);
 });
 after(async () => {if(provider) provider.destroy(); if(rpc) await rpc.disconnect();});
 async function deploy(file,name,signer,args){ const a=compiled.contracts[file][name]; const c=await new ContractFactory(a.abi,'0x'+a.evm.bytecode.object,signer).deploy(...args); await c.waitForDeployment(); return c; }
@@ -144,4 +155,42 @@ test('deterministic transaction sequences preserve total supply across mint, tra
   const balances=await Promise.all(addresses.map(address=>token.balanceOf(address)));
   assert.equal(balances.reduce((total,balance)=>total+balance,0n),await token.totalSupply(),`supply invariant after operation ${i}`);
  }
+});
+
+test('collateral registry requires a contract timelock with nonzero delay',async()=>{
+ await assert.rejects(deploy('contracts/gyd/CollateralRegistry.sol','CollateralRegistry',governance,[await user.getAddress(),await pauser.getAddress()]));
+ await assert.rejects(deploy('contracts/gyd/CollateralRegistry.sol','CollateralRegistry',governance,[await controller.getAddress(),await controller.getAddress()]));
+});
+test('collateral registration is timelock-only, same-chain and starts disabled',async()=>{
+ await assert.rejects(registry.connect(user).registerCollateral('USD Coin','USDC',mockCollateral.target,mockFeed.target,6,500,5000,1000n*G,1000n*G));
+ await controller.register(registry.target,'USD Coin','USDC',mockCollateral.target,mockFeed.target,6,500,5000,1000n*G,1000n*G);
+ const item=await registry.getCollateral(mockCollateral.target);
+ assert.equal(item.name,'USD Coin'); assert.equal(item.symbol,'USDC'); assert.equal(item.token,mockCollateral.target);
+ assert.equal(item.priceFeed,mockFeed.target); assert.equal(item.chainId,198282n); assert.equal(item.decimals,6n);
+ assert.equal(item.haircutBps,500n); assert.equal(item.allocationBps,5000n); assert.equal(item.maxDeposit,1000n*G);
+ assert.equal(item.maxMint,1000n*G); assert.equal(item.depositsEnabled,false); assert.equal(item.redemptionsEnabled,false);
+ assert.equal(await registry.collateralCount(),1n); assert.equal(await registry.collateralAt(0),mockCollateral.target);
+ await assert.rejects(controller.register(registry.target,'USD Coin','USDC',mockCollateral.target,mockFeed.target,6,0,5000,1000n*G,1000n*G));
+ await assert.rejects(controller.register(registry.target,'USD Coin','USDC',mockCollateral.target,mockFeed.target,19,500,5000,1000n*G,1000n*G));
+ await assert.rejects(controller.register(registry.target,'USD Coin','USDC',mockCollateral.target,await user.getAddress(),6,500,5000,1000n*G,1000n*G));
+ await assert.rejects(controller.register(registry.target,'','USDC',mockCollateral.target,mockFeed.target,6,500,5000,1000n*G,1000n*G));
+});
+test('timelock configures operation and risk limits; emergency suspension fails closed',async()=>{
+ await controller.updateOperations(registry.target,mockCollateral.target,true,true);
+ assert.equal(await registry.isDepositAllowed(mockCollateral.target,1),true);
+ assert.equal(await registry.isDepositAllowed(mockCollateral.target,1000n*G+1n),false);
+ assert.equal(await registry.isRedemptionAllowed(mockCollateral.target,1000n*G+1n),false);
+ assert.equal(await registry.isMintAllowed(mockCollateral.target,1000n*G),true);
+ assert.equal(await registry.isMintAllowed(mockCollateral.target,1000n*G+1n),false);
+ await controller.updateRisk(registry.target,mockCollateral.target,mockFeed.target,1000,4000,500n*G,400n*G);
+ const updated=await registry.getCollateral(mockCollateral.target);
+ assert.equal(updated.haircutBps,1000n); assert.equal(updated.allocationBps,4000n);
+ assert.equal(updated.maxDeposit,500n*G); assert.equal(updated.maxMint,400n*G);
+ await assert.rejects(registry.connect(user).emergencySuspend(mockCollateral.target));
+ await sent(registry.connect(pauser).emergencySuspend(mockCollateral.target));
+ assert.equal(await registry.isDepositAllowed(mockCollateral.target,1),false);
+ assert.equal(await registry.isRedemptionAllowed(mockCollateral.target,1),false);
+ await assert.rejects(registry.connect(pauser).resume(mockCollateral.target));
+ await sent(controller.resumeCollateral(registry.target,mockCollateral.target));
+ assert.equal(await registry.isDepositAllowed(mockCollateral.target,1),true);
 });

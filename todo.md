@@ -1735,7 +1735,7 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [x] Add deterministic transaction-sequence invariants for token supply across mint, transfer, and allowance-based burn. Arithmetic/token tests still do not establish protocol solvency.
 
 ## Stage 3 — Registry, custody and pricing
-- [ ] CollateralRegistry.sol: approved name/symbol/address/network/decimals/feed/haircut/allocation/deposit/mint limits, deposits/redemptions enabled, emergency suspension; role-controlled and timelocked configuration.
+- [x] Add and test `contracts/gyd/CollateralRegistry.sol`: approved name/symbol/address/current chain/decimals/feed/haircut/allocation/deposit/mint limits; disabled-by-default deposits/redemptions; role-controlled configuration requiring a nonzero-delay timelock interface; emergency suspension by a separate pauser; timelock-only resumption. Registration verifies contract code and local chain identity, not asset/feed authenticity or backing. Configuration still requires a genuine reviewed asset/feed and an actual OpenZeppelin TimelockController; aggregate exposure enforcement is deferred to RiskManager.
 - [ ] CollateralVault.sol: actual received balances, SafeERC20, reentrancy protection, per-asset accounting, authenticated controller withdrawals, emergency restrictions and events. Reject or explicitly support fee-on-transfer/rebasing behavior.
 - [ ] OracleRouter.sol: adapters, positive normalized prices, timestamp/freshness checks, feed-decimal validation, deviation limits, circuit breakers and fail-closed behavior. Do not hardcode collateral to $1.
 - [!] Register genuine USDC/USDT/DAI only after owner supplies verified GYDSchain collateral addresses and authenticity/backing evidence. External-chain assets need secured bridge/custody verification first.
@@ -1782,3 +1782,8 @@ Status: [x] COMPLETED AND TESTED or source inspection verified; [ ] NOT YET IMPL
 - [!] Full `npm test` is blocked in this workspace because database-backed API tests require `DATABASE_URL`; focused token and auto-update tests passed.
 - [!] Live Admin toggle/scheduled update behavior still needs verification on the Ubuntu deployment with its PostgreSQL configuration and systemd timer.
 - [!] Remaining GYD protocol stages require verified collateral contracts and backing evidence, available oracle feeds, governance/timelock addresses, and finalized redemption policy. No live GYD deployment or issuance was performed; Mainnet remains blocked pending external security, legal, custody, and explicit deployment approval.
+
+### Implementation update — 2026-12-21
+- [x] Implemented and tested the initial same-chain GYD collateral registry with disabled-by-default operation flags, role-separated timelock configuration/emergency pause, risk metadata and per-asset caps. `npm run test:gyd` passed all 18 tests.
+- [!] Tests use local mock token/feed/timelock-interface contracts; they do not validate a production TimelockController deployment, collateral authenticity, oracle quality, aggregate risk enforcement, custody or solvency. No deployment or on-chain configuration was performed.
+- [ ] Future separate multi-network liquidity-pool work: Ethereum EVM first, then Solana/other networks as requested. This is distinct from the GYD collateral registry; do not treat bridged or remote assets as local collateral without a separately reviewed trust/bridge design.

@@ -23,7 +23,9 @@ Multisignature -> Timelock -> configuration and role administration
 Emergency pauser -> halt; Timelock -> recovery
 ```
 
-Registry, vault, oracle router, controller, risk manager, accounting, protocol indexing and GYD pages are still pending. Do not connect the existing unrestricted token-deployment mint flow to the new protocol.
+`CollateralRegistry` now records same-chain token/feed addresses, approved name/symbol, decimals, haircut, allocation share, per-asset deposit/mint caps, and operation flags. Registration starts disabled; configuration roles are assigned to a configured nonzero-delay timelock, while a separate emergency pauser can suspend immediately and only the timelock can resume. The registry validates code presence and the local chain ID, but it does not authenticate asset/feed integrity, enforce aggregate allocation usage, prove custody, or provide a live price. Configure only genuine assets and a real OpenZeppelin TimelockController after independent verification. External-chain collateral remains unsupported absent secured bridge/custody proofs.
+
+Vault, oracle router, controller, risk manager, accounting, protocol indexing and GYD pages remain pending. Do not connect the existing unrestricted token-deployment mint flow to the new protocol.
 
 ## Security boundaries
 
