@@ -13,7 +13,7 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 - [x] Read deployed ERC-20 name, symbol, decimals, total supply, and optional owner/pause state from the selected network; validate chain ID and deployed bytecode. Unit tests cover these reads; live Mainnet verification remains blocked below.
 - [x] Reuse published descriptions/logos, copy addresses, and show contract/network details.
 - [x] Show loading, retryable errors, invalid-address states, and mobile-friendly layouts.
-- [!] Creator, creation transaction, verified source, maximum/circulating supply, mint/burn permissions, and native supply need trustworthy indexed or registry data. Contract ownership alone does not prove permissions; total supply is not circulating supply.
+- [!] Creator, creation transaction, verified source, maximum/circulating supply, and mint/burn permissions still need trustworthy indexed or registry data. Contract ownership alone does not prove permissions; total supply is not circulating supply. Native genesis allocation is now read by `/api/network-supply` from the node's configured genesis file (`GYDS_MAINNET_GENESIS_PATH` / `GYDS_TESTNET_GENESIS_PATH`; defaults `/etc/gyds/genesis.json` and `/etc/gyds-testnet/genesis.json`). The endpoint checks chain ID and sums allocation balances; the production API must be able to read the node file. This is genesis allocation, not live or circulating supply.
 
 ## 3. Connected wallet holdings and actions
 - [x] Read the connected wallet's actual balance with the token's on-chain decimals (`balanceOf` for ERC-20 and `eth_getBalance` for native coin).
@@ -36,6 +36,6 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 
 ## 7. Verification and rollout
 - [x] Add and run focused tests for chain identity, contract validation, decimals, transfer classification and send rules (16 token-detail tests pass).
-- [ ] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers. Token navigation and the no-deployment unavailable state were checked at 369×509 dark mode; live RPC errors and wallet-confirmed ERC-20 success remain unverified because no deployed address/wallet RPC is available.
+- [!] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers. Supply navigation and the missing-node fallback were checked at 369×509 and 1280×800; no readable production genesis file is available in this preview, and wallet-confirmed ERC-20 success remains unverified until a deployed address and wallet RPC are available.
 - [!] Verify real deployed token contracts on Mainnet chain ID 198282 once a working RPC and deployed token address are available. Mocked checks are not live-chain verification.
 - [!] Deploy updated explorer/API code to the separate production server and verify wallet-signed sends there; production host access and wallet approval are not available here.

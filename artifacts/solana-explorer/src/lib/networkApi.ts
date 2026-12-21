@@ -3,6 +3,19 @@ import { API_BASE_URL } from "./apiBase";
 
 export const API_BASE = API_BASE_URL;
 
+export interface GenesisSupply {
+  network: "mainnet" | "testnet";
+  chainId: number;
+  decimals: number;
+  rawSupply: string;
+}
+
+export async function fetchGenesisSupply(network: "mainnet" | "testnet"): Promise<GenesisSupply> {
+  const response = await fetch(`${API_BASE}/network-supply?network=${network}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Genesis supply is unavailable from the node API"));
+  return response.json();
+}
+
 export interface WalletRpcSettings {
   network: "mainnet" | "testnet";
   rpcUrls: string[];
