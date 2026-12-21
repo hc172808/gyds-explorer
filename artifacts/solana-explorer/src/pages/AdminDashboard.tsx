@@ -944,7 +944,7 @@ interface GydContractInfo {
   supportsRawMint: boolean;
 }
 
-function GydMintPanel({ rpcUrl, refreshKey }: { rpcUrl: string; refreshKey: number }) {
+function GydMintPanel({ rpcUrl }: { rpcUrl: string }) {
   const { network, networkType } = useNetwork();
   const [contractAddress, setContractAddress] = useState("");
   const [contractInfo, setContractInfo] = useState<GydContractInfo | null>(null);
@@ -1014,7 +1014,7 @@ function GydMintPanel({ rpcUrl, refreshKey }: { rpcUrl: string; refreshKey: numb
     }
   }, [network.chainId, networkType, rpcUrl]);
 
-  useEffect(() => { void loadContract(); }, [loadContract, refreshKey]);
+  useEffect(() => { void loadContract(); }, [loadContract]);
 
   const handleMint = async () => {
     if (networkType !== "mainnet" || network.chainId !== NETWORK_CHAIN_IDS.mainnet) {
@@ -1209,16 +1209,6 @@ function TokensTab() {
   const [mintable,      setMintable]      = useState(false);
   const [showCode,      setShowCode]      = useState(false);
   const [showManual,    setShowManual]    = useState(false);
-  const [gydRefreshKey, setGydRefreshKey] = useState(0);
-
-  const applyGydPreset = () => {
-    setTokenName("GYD Stablecoin");
-    setTokenSymbol("GYD");
-    setTokenDecimals("6");
-    setTokenSupply("0");
-    setMintable(true);
-    toast.success("GYD stablecoin preset applied");
-  };
   const applyTgydPreset = () => {
     setTokenName("TGYD");
     setTokenSymbol("TGYD");
@@ -1322,19 +1312,19 @@ function TokensTab() {
       toast.error("Token name and symbol are required.");
       return;
     }
-    const isGyd = tokenSymbol.trim().toUpperCase() === "GYD";
-    const isTgyd = tokenSymbol.trim().toUpperCase() === "TGYD";
-    if (!/^\d+$/.test(tokenSupply) || Number(tokenSupply) < 0 || (!isGyd && Number(tokenSupply) === 0)) {
-      toast.error(isGyd ? "Initial supply must be a whole number of zero or more." : "Initial supply must be a positive whole number.");
+    const symbol = tokenSymbol.trim().toUpperCase();
+    if (symbol === "GYD") {
+      toast.error("GYD cannot be deployed from the generic token builder. Use the reviewed collateral-backed protocol deployment flow.");
+      return;
+    }
+    const isTgyd = symbol === "TGYD";
+    if (!/^\d+$/.test(tokenSupply) || Number(tokenSupply) <= 0) {
+      toast.error("Initial supply must be a positive whole number.");
       return;
     }
     const decimals = Number(tokenDecimals);
     if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) {
       toast.error("Decimals must be a whole number from 0 to 18.");
-      return;
-    }
-    if (isGyd && (decimals !== 6 || !mintable)) {
-      toast.error("GYD must use 6 decimals with owner-controlled minting enabled.");
       return;
     }
     if (isTgyd && (
@@ -1351,10 +1341,6 @@ function TokensTab() {
     const session = getStoredSession();
     if (!session || !isPrivilegedSession(session)) {
       toast.error("Sign in with an authorized admin wallet before deploying tokens.");
-      return;
-    }
-    if (isGyd && networkType !== "mainnet") {
-      toast.error("Deploy the GYD stablecoin on GYDS Mainnet, not Testnet or a custom network.");
       return;
     }
     if (isTgyd && session.walletAddress.toLowerCase() !== TESTNET_ADMIN_WALLET) {
@@ -1377,7 +1363,6 @@ function TokensTab() {
       } else {
         await publishTokenSettings(result);
       }
-      if (result.symbol.toUpperCase() === "GYD") setGydRefreshKey((key) => key + 1);
       toast.success(`${result.name} (${result.symbol}) deployed at ${result.contractAddress.slice(0, 10)}…`);
     }
   };
@@ -1439,13 +1424,9 @@ Currency:      ${nativeCoin.symbol}`;
           <p className="text-sm text-muted-foreground">
             Configure an ERC-20 token and deploy it to the selected GYDS network directly with your connected wallet. There is no app fee; the network still charges gas.
           </p>
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
-            <div className="flex-1">
-              <p className="text-sm font-medium">GYD stablecoin</p>
-              <p className="text-xs text-muted-foreground">Preset: 6 decimals, zero initial supply, and admin-controlled minting.</p>
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={applyGydPreset}>Use GYD preset</Button>
-          </div>
+          <p role="note" className="rounded-lg border border-border bg-secondary/20 p-3 text-sm text-muted-foreground">
+            GYD cannot be created from the generic token builder. Protocol issuance requires the reviewed collateral-backed deployment flow.
+          </p>
           {networkType === "testnet" && (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
               <div className="flex-1">
@@ -1537,7 +1518,7 @@ Currency:      ${nativeCoin.symbol}`;
         </div>
       </div>
 
-      <GydMintPanel rpcUrl={proxyRpcUrl(undefined, "mainnet")} refreshKey={gydRefreshKey} />
+      <GydMintPanel rpcUrl={proxyRpcUrl(undefined, "mainnet")} />
 
       {/* Deploy on GYDS Chain */}
       <div className="rounded-xl border border-primary/40 bg-card overflow-hidden">
