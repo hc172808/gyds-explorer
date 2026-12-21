@@ -5,6 +5,7 @@ import { Activity, Clock3, Loader2 } from "lucide-react";
 import { API_BASE_URL } from "@/lib/apiBase";
 import { Button } from "@/components/ui/button";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
+import { fetchCoinGeckoHistory, type CoinGeckoHistory } from "@/lib/coinGeckoMarketApi";
 
 const RANGES = [
   { key: "2m", label: "2m" },
@@ -20,6 +21,13 @@ const RANGES = [
   { key: "365d", label: "1Y" },
   { key: "all", label: "ALL" },
 ] as const;
+const COINGECKO_RANGES = [
+  { key: "24h", label: "24H" },
+  { key: "7d", label: "7D" },
+  { key: "30d", label: "1M" },
+  { key: "365d", label: "1Y" },
+  { key: "all", label: "ALL" },
+] as const;
 
 type PriceRange = typeof RANGES[number]["key"];
 interface PricePoint {
@@ -31,8 +39,9 @@ interface PriceHistory {
   priceUnit?: string;
   tokenAddress?: string | null;
   points: PricePoint[];
-  trackingSince: string | null;
+  trackingSince?: string | null;
   asOf: string | null;
+  historyLimit?: string;
 }
 
 interface MainnetPriceChartProps {
@@ -40,6 +49,7 @@ interface MainnetPriceChartProps {
   tokenSymbol?: string;
   invertNativeQuote?: boolean;
   unavailableReason?: string;
+  coingeckoAssetKey?: string;
 }
 
 async function fetchPriceHistory(range: PriceRange, tokenAddress?: string, invertNativeQuote = false): Promise<PriceHistory> {
@@ -77,22 +87,26 @@ function formatAxisTime(value: string, range: PriceRange) {
     : date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", invertNativeQuote = false, unavailableReason }: MainnetPriceChartProps) {
+export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", invertNativeQuote = false, unavailableReason, coingeckoAssetKey }: MainnetPriceChartProps) {
   const [range, setRange] = useState<PriceRange>("24h");
   const normalizedAddress = tokenAddress?.trim() || undefined;
   const enabled = !unavailableReason;
-  const { data, error, isLoading } = useSWR(
-    enabled ? ["mainnet-price-history", normalizedAddress || "default-gyd", invertNativeQuote, range] : null,
-    ([, address, invert, selectedRange]) => fetchPriceHistory(selectedRange as PriceRange, address === "default-gyd" ? undefined : address as string, Boolean(invert)),
+  const { data, error, isLoading } = useSWR<PriceHistory | CoinGeckoHistory>(
+    enabled ? [coingeckoAssetKey ? "coingecko-price-history" : "mainnet-price-history", coingeckoAssetKey || normalizedAddress || "default-gyd", invertNativeQuote, range] : null,
+    ([, address, invert, selectedRange]) => coingeckoAssetKey
+      ? fetchCoinGeckoHistory(coingeckoAssetKey, String(selectedRange)).then((history) => ({ ...history, points: history.points.map((point) => ({ ...point, price: Number(point.price) })) }))
+      : fetchPriceHistory(selectedRange as PriceRange, address === "default-gyd" ? undefined : address as string, Boolean(invert)),
+
     {
       refreshInterval: 60_000,
       revalidateOnFocus: true,
       shouldRetryOnError: false,
     },
   );
-  const pair = data?.pair || (invertNativeQuote ? "GYDS/GYD" : unavailableReason ? `${tokenSymbol} price history` : `${tokenSymbol}/GYDS`);
+  const pair = data?.pair || (invertNativeQuote ? "GYDS/GYD" : unavailableReason ? `${tokenSymbol} price history` : coingeckoAssetKey ? `${tokenSymbol} market history` : `${tokenSymbol}/GYDS`);
   const priceUnit = data?.priceUnit || (invertNativeQuote ? "GYD" : "GYDS");
-  const chartId = `asset-price-${normalizedAddress?.slice(2, 10) || (invertNativeQuote ? "native" : "gyd")}`;
+  const visibleRanges = coingeckoAssetKey ? COINGECKO_RANGES : RANGES;
+  const chartId = `asset-price-${normalizedAddress?.slice(2, 10) || coingeckoAssetKey?.replace(/[^a-z0-9]/gi, "").slice(0, 8) || (invertNativeQuote ? "native" : "gyd")}`;
   const latest = data?.points.at(-1);
   const currentPrice = latest ? Number(latest.price) : null;
   const firstPrice = data?.points[0] ? Number(data.points[0].price) : null;
@@ -107,9 +121,9 @@ export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", i
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-primary" aria-hidden="true" />
             <h2 id="mainnet-price-heading" className="text-base font-semibold">{pair}</h2>
-            {!unavailableReason && <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">MAINNET DEX</span>}
+            {!unavailableReason && <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">{coingeckoAssetKey ? "COINGECKO" : "MAINNET DEX"}</span>}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">{unavailableReason ? "Market quote unavailable" : `Live router quote · 1 ${tokenSymbol} in ${priceUnit}`}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{unavailableReason ? "Market quote unavailable" : coingeckoAssetKey ? `CoinGecko market data · 1 ${tokenSymbol} in ${priceUnit}` : `Live router quote · 1 ${tokenSymbol} in ${priceUnit}`}</p>
         </div>
         <div className="text-left sm:text-right">
           <p className="font-mono text-2xl font-semibold tabular-nums">
@@ -122,7 +136,7 @@ export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", i
       </div>
 
       {!unavailableReason && <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Price chart time range">
-        {RANGES.map((item) => (
+        {visibleRanges.map((item) => (
           <Button
             key={item.key}
             type="button"
@@ -130,7 +144,7 @@ export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", i
             size="sm"
             aria-pressed={range === item.key}
             className="h-8 min-w-10 px-2 text-xs"
-            onClick={() => setRange(item.key)}
+            onClick={() => setRange(item.key as PriceRange)}
           >
             {item.label}
           </Button>
@@ -146,7 +160,7 @@ export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", i
           </div>
         ) : isLoading && !data ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> Loading Mainnet quote history
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />Loading {coingeckoAssetKey ? "CoinGecko" : "Mainnet quote"} history
           </div>
         ) : error ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
@@ -199,17 +213,17 @@ export default function MainnetPriceChart({ tokenAddress, tokenSymbol = "GYD", i
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
             <Clock3 className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-            <p className="text-sm font-medium">Tracking starts with the first Mainnet quote</p>
+            <p className="text-sm font-medium">{coingeckoAssetKey ? "No historical market prices available" : "Tracking starts with the first Mainnet quote"}</p>
             <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
-              Historical prices are collected from now onward. Earlier chart periods will fill in as real DEX snapshots accumulate.
-              {data?.trackingSince ? ` Tracking began ${new Date(data.trackingSince).toLocaleString()}.` : ""}
+              {coingeckoAssetKey && data && "historyLimit" in data ? data.historyLimit : "Historical prices are collected from now onward. Earlier chart periods will fill in as real DEX snapshots accumulate."}
+              {data && "trackingSince" in data && data.trackingSince ? ` Tracking began ${new Date(data.trackingSince).toLocaleString()}.` : ""}
             </p>
           </div>
         )}
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
         {data?.asOf ? `Last sampled ${new Date(data.asOf).toLocaleString()}. ` : ""}
-        DEX quote only; assets need configured liquidity to produce a market price. History starts when tracking is enabled and is not backfilled.
+        {coingeckoAssetKey ? "Market data supplied by CoinGecko; source and listing accuracy depend on the mapped CoinGecko ID." : "DEX quote only; assets need configured liquidity to produce a market price. History starts when tracking is enabled and is not backfilled."}
       </p>
     </section>
   );

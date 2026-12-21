@@ -15,6 +15,7 @@ import { fetchTokenDetails, fetchTokenHolding, fetchRecentTokenTransfers, fetchI
 import { rpcCall } from "@/lib/rpc";
 import { GYD_TOKEN, TGYD_TOKEN } from "@/lib/wallet";
 import { localTokenStorageKey } from "@/lib/networkConfig";
+import { fetchCoinGeckoConfig, fetchCoinGeckoMarket, type CoinGeckoMarketData } from "@/lib/coinGeckoMarketApi";
 
 const short = (value: string) => `${value.slice(0, 8)}…${value.slice(-6)}`;
 const unavailable = "Not available";
@@ -54,6 +55,10 @@ export default function TokenDetail() {
   const history = useQuery<IndexedTokenTransferHistory | Awaited<ReturnType<typeof fetchRecentTokenTransfers>>>({ queryKey: ["token-transfers", tokenAddress, ...identity, indexedHistory ? page : "recent"], queryFn: () => indexedHistory ? fetchIndexedTokenTransfers(tokenAddress, network.chainId, (page - 1) * 20) : fetchRecentTokenTransfers(tokenAddress, network.chainId), enabled: Boolean(details.data) && !native, retry: false, refetchInterval: indexedHistory ? 15000 : false });
   const metadata = settings.data?.find(c => native ? !c.contractAddress && c.symbol === coin.symbol : c.contractAddress?.toLowerCase() === tokenAddress.toLowerCase() || c.symbol.toLowerCase() === catalogAsset?.symbol.toLowerCase());
   const token = details.data;
+  const marketAssetKey = native ? `native:${coin.symbol.toLowerCase()}` : (tokenAddress || metadata?.contractAddress) ? (tokenAddress || metadata?.contractAddress || "").toLowerCase() : catalogAsset ? `symbol:${catalogAsset.symbol.toLowerCase()}` : "";
+  const marketMappings = useQuery({ queryKey: ["coingecko-config"], queryFn: fetchCoinGeckoConfig, enabled: valid && networkType === "mainnet", staleTime: 60_000, retry: false });
+  const configuredMarketAsset = marketMappings.data?.assets.find(asset => asset.assetKey === marketAssetKey);
+  const market = useQuery<CoinGeckoMarketData>({ queryKey: ["coingecko-market", marketAssetKey], queryFn: () => fetchCoinGeckoMarket(marketAssetKey), enabled: Boolean(configuredMarketAsset), staleTime: 60_000, refetchInterval: 60_000, retry: false });
   const decimals = native ? coin.decimals : token?.decimals ?? metadata?.decimals ?? catalogAsset?.decimals ?? 0;
   const symbol = native ? coin.symbol : token?.symbol ?? catalogAsset?.symbol ?? "Token";
   const name = native ? metadata?.name || coin.name : token?.name || metadata?.name || catalogAsset?.name || "Token details";
@@ -109,12 +114,15 @@ export default function TokenDetail() {
     <p className="text-sm text-muted-foreground leading-relaxed">{metadata?.description || (native ? "Native currency used to pay transaction gas on this network." : catalogAsset?.description || "No verified description has been published for this contract.")}</p>
     {catalogAsset && !tokenAddress && <div role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">This asset has no verified contract address configured on {network.name}. Contract supply, wallet balances, transfers, and transaction history are unavailable until its deployment is verified.</div>}
     {(native || token || catalogAsset) && <>
-      <Panel title="Token overview"><dl className="grid grid-cols-2 md:grid-cols-4 gap-5"><Field label="Current price" value={unavailable} /><Field label="24-hour change" value={unavailable} /><Field label="Market capitalization" value={unavailable} /><Field label="Trading volume" value={unavailable} /><Field label="Total supply" value={token ? `${formatUnitsRaw(token.totalSupply, decimals, { grouping: true })} ${symbol}` : native ? "Not independently verified" : "Unavailable until a deployed contract is verified"} /><Field label="Circulating supply" value={unavailable} /><Field label="Maximum supply" value={unavailable} /><Field label="Number of holders" value="Not indexed" /></dl></Panel>
+      <Panel title="Token overview"><dl className="grid grid-cols-2 md:grid-cols-4 gap-5"><Field label="Current price" value={market.data?.price !== null && market.data?.price !== undefined ? `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 8 }).format(market.data.price)} ${market.data.currency}` : market.isLoading ? "Loading…" : unavailable} /><Field label="24-hour change" value={market.data?.change24h !== null && market.data?.change24h !== undefined ? `${market.data.change24h >= 0 ? "+" : ""}${market.data.change24h.toFixed(2)}%` : unavailable} /><Field label="Market capitalization" value={market.data?.marketCap !== null && market.data?.marketCap !== undefined ? new Intl.NumberFormat(undefined, { style: "currency", currency: market.data.currency, notation: "compact", maximumFractionDigits: 2 }).format(market.data.marketCap) : unavailable} /><Field label="Trading volume" value={market.data?.volume24h !== null && market.data?.volume24h !== undefined ? new Intl.NumberFormat(undefined, { style: "currency", currency: market.data.currency, notation: "compact", maximumFractionDigits: 2 }).format(market.data.volume24h) : unavailable} /><Field label="Total supply" value={token ? `${formatUnitsRaw(token.totalSupply, decimals, { grouping: true })} ${symbol}` : native ? "Not independently verified" : "Unavailable until a deployed contract is verified"} /><Field label="Circulating supply" value={unavailable} /><Field label="Maximum supply" value={unavailable} /><Field label="Number of holders" value="Not indexed" /></dl>{market.data && <p className="text-xs text-muted-foreground">{market.data.provider === "coingecko" ? "CoinGecko" : market.data.provider === "coinmarketcap" ? "CoinMarketCap" : "Custom market API"} · {market.data.coinGeckoId} · last updated {new Date(market.data.asOf).toLocaleString()}</p>}{market.isError && configuredMarketAsset && <p role="status" className="text-xs text-muted-foreground">{configuredMarketAsset.provider === "coingecko" ? "CoinGecko" : configuredMarketAsset.provider === "coinmarketcap" ? "CoinMarketCap" : "Custom market API"} data unavailable: {market.error.message}</p>}</Panel>
       <MainnetPriceChart
         tokenAddress={native ? undefined : tokenAddress || metadata?.contractAddress || undefined}
         tokenSymbol={symbol}
+        coingeckoAssetKey={configuredMarketAsset?.provider === "coingecko" ? configuredMarketAsset.assetKey : undefined}
         invertNativeQuote={native && networkType === "mainnet"}
-        unavailableReason={native && networkType !== "mainnet"
+        unavailableReason={configuredMarketAsset && configuredMarketAsset.provider !== "coingecko"
+          ? `Price history is currently supported only for CoinGecko mappings; ${configuredMarketAsset.provider === "coinmarketcap" ? "CoinMarketCap" : "your custom API"} still supplies the live quote above.`
+          : native && networkType !== "mainnet"
           ? `No configured DEX quote history is available for native ${symbol} on ${network.name}.`
           : !native && networkType !== "mainnet"
             ? "Configured DEX price history is available for Mainnet assets only."

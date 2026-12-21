@@ -10,7 +10,9 @@ import systemSettingsRouter from "./system-settings";
 import faucetRouter from "./faucet";
 import tokenTransfersRouter from "./token-transfers";
 import marketPriceRouter from "./market-price";
+import coinGeckoMarketRouter from "./coingecko-market";
 import networkSupplyRouter from "./network-supply";
+
 
 const router: IRouter = Router();
 
@@ -25,6 +27,7 @@ router.use("/system", systemSettingsRouter);
 router.use(faucetRouter);
 router.use(tokenTransfersRouter);
 router.use(marketPriceRouter);
+router.use(coinGeckoMarketRouter);
 router.use(networkSupplyRouter);
 
 export default router;

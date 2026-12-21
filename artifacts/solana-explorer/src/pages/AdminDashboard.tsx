@@ -49,11 +49,12 @@ import { getEthereumProviderForAccount, switchToGydsNetwork } from "@/lib/wallet
 import { localTokenStorageKey, NETWORK_CHAIN_IDS, TESTNET_ADMIN_WALLET } from "@/lib/networkConfig";
 import Swap from "./Swap";
 import MainnetDexSettings from "@/components/MainnetDexSettings";
+import CoinGeckoMarketSettings from "@/components/CoinGeckoMarketSettings";
 import { fetchMainnetDexConfig, saveMainnetDexConfig } from "@/lib/dexSettingsApi";
 
 const API_BASE = API_BASE_URL;
 
-type Tab = "wallets" | "node" | "nodes" | "coins" | "tokens" | "updates" | "dex";
+type Tab = "wallets" | "node" | "nodes" | "coins" | "tokens" | "updates" | "dex" | "markets";
 type RpcConnectionMode = "auto" | "server" | "remote";
 
 const RPC_CONNECTION_MODE_KEY = "gyds_rpc_connection_mode";
@@ -1888,6 +1889,7 @@ const AdminDashboard = () => {
     { id: "coins",   label: "Coins",          icon: <Coins    className="w-3.5 h-3.5" /> },
     { id: "tokens",  label: "Tokens",         icon: <Coins    className="w-3.5 h-3.5" /> },
     { id: "dex",     label: "DEX / GYD",      icon: <ArrowDownUp className="w-3.5 h-3.5" /> },
+    { id: "markets", label: "Market Data",    icon: <Activity className="w-3.5 h-3.5" /> },
     { id: "updates", label: "Auto Updates",   icon: <CalendarClock className="w-3.5 h-3.5" /> },
     { id: "wallets", label: "Admin Wallets",  icon: <Shield   className="w-3.5 h-3.5" /> },
   ];
@@ -1932,6 +1934,7 @@ const AdminDashboard = () => {
         {activeTab === "coins"   && <CoinSettingsTab />}
         {activeTab === "tokens"  && <TokensTab />}
         {activeTab === "dex"     && <><MainnetDexSettings /><Swap adminMode /></>}
+        {activeTab === "markets" && <CoinGeckoMarketSettings />}
         {activeTab === "updates" && <AutoUpdateSettingsTab />}
         {activeTab === "wallets" && <AdminWalletsTab />}
       </motion.div>
