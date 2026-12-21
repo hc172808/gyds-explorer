@@ -8,6 +8,7 @@ import nodesRouter from "./nodes";
 import coinSettingsRouter from "./coin-settings";
 import systemSettingsRouter from "./system-settings";
 import faucetRouter from "./faucet";
+import tokenTransfersRouter from "./token-transfers";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use("/nodes", nodesRouter);
 router.use("/coin-settings", coinSettingsRouter);
 router.use("/system", systemSettingsRouter);
 router.use(faucetRouter);
+router.use(tokenTransfersRouter);
 
 export default router;

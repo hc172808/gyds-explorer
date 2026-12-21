@@ -45,7 +45,7 @@ describe("token detail correctness", () => {
   }
   it("bounds recent history to 2000 blocks and excludes removed logs", async () => {
     const read = vi.fn().mockResolvedValueOnce("0x3068a").mockResolvedValueOnce("0x1000").mockResolvedValueOnce([{ removed: true }]);
-    expect(await fetchRecentTokenTransfers(address, 198282, read)).toEqual({ fromBlock: 2097, toBlock: 4096, transfers: [] });
+    expect(await fetchRecentTokenTransfers(address, 198282, read)).toEqual({ indexed: false, indexedThrough: 4096, total: 0, fromBlock: 2097, toBlock: 4096, transfers: [] });
     expect(read.mock.calls[2][1][0]).toMatchObject({ address, fromBlock: "0x831", toBlock: "0x1000" });
   });
 });

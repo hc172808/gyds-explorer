@@ -16,15 +16,15 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 - [!] Creator, creation transaction, verified source, maximum/circulating supply, mint/burn permissions, and native supply need trustworthy indexed or registry data. Contract ownership alone does not prove permissions; total supply is not circulating supply.
 
 ## 3. Connected wallet holdings and actions
-- [ ] Read the connected wallet's actual balance with the token's on-chain decimals.
-- [ ] Add receive/copy address and compatible `wallet_watchAsset` import actions.
-- [ ] Add wallet-confirmed ERC-20 transfers with amount/address/network validation and confirmed-transaction links.
-- [!] Portfolio USD value and allocation require actual prices for all portfolio assets; do not infer USD value from an intended GYD peg.
+- [x] Read the connected wallet's actual balance with the token's on-chain decimals (`balanceOf` for ERC-20 and `eth_getBalance` for native coin).
+- [x] Add receive/copy address and compatible `wallet_watchAsset` import actions.
+- [x] Add wallet-confirmed ERC-20 transfers with amount/address/network validation and confirmed-transaction links; unit tests cover send validation. Live wallet signing still needs a configured deployed token and wallet.
+[!] Portfolio USD value and allocation require actual prices for all portfolio assets; do not infer USD value from an intended GYD peg.
 
 ## 4. Actual token transaction history
-- [ ] Read bounded recent Transfer logs from RPC, classify transfers/mints/burns, add search/type filters and pagination, and link hashes/addresses/blocks to existing details pages.
-- [ ] Explain the scanned block range and show unavailable/error states instead of invented activity.
-- [!] Complete lifetime history, contract interactions and scalable search need token event indexing and a read API in the existing self-hosted indexer. Timestamp/status enrichment needs indexed receipts/blocks; do not treat a mined log as finality proof.
+- [x] Read bounded recent Transfer logs from RPC, classify transfers/mints/burns, add search/type filters and pagination, and link hashes/addresses/blocks to existing details pages; Mainnet also supports indexed pagination.
+- [x] Explain the scanned block range and show unavailable/error states instead of invented activity.
+- [!] Transfer events are now indexed from block 0 onward and exposed through a paginated read API, but reorg rollback/replay is not implemented. Contract interactions beyond Transfer, arbitrary event search, timestamp/status enrichment from receipts/blocks, and finality remain unverified; do not treat a mined log as finality proof.
 
 ## 5. Market analytics
 - [!] Integrate a provider or actual trading venue that lists these tokens; awaiting the owner's provider/venue details.
@@ -35,7 +35,7 @@ Requested 2026-12-15. This checklist complements the existing `todo.md` and `roa
 - [!] Allocation, vesting, circulating/maximum supply, reserves/redemption, staking, audits and oracles require verified contracts or reliable published records. Do not invent or claim these integrations.
 
 ## 7. Verification and rollout
-- [ ] Add and run focused tests for chain identity, contract validation, decimals, transfer classification and send rules.
-- [ ] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers.
+- [x] Add and run focused tests for chain identity, contract validation, decimals, transfer classification and send rules (16 token-detail tests pass).
+- [ ] Check token navigation, actual RPC error states, and simulated ERC-20 success states in desktop/mobile browsers. Token navigation and the no-deployment unavailable state were checked at 369×509 dark mode; live RPC errors and wallet-confirmed ERC-20 success remain unverified because no deployed address/wallet RPC is available.
 - [!] Verify real deployed token contracts on Mainnet chain ID 198282 once a working RPC and deployed token address are available. Mocked checks are not live-chain verification.
 - [!] Deploy updated explorer/API code to the separate production server and verify wallet-signed sends there; production host access and wallet approval are not available here.

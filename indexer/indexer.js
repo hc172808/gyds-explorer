@@ -24,6 +24,7 @@ const {
   normalizeRpcUrl,
   assertExpectedChainId,
   advanceIndexedBlock,
+  decodeTransferLog,
   withTransaction,
 } = require("./helpers");
 
@@ -43,13 +44,18 @@ const ENV_RPC_ENDPOINTS = [
 ].map(normalizeRpcUrl).filter(Boolean);
 const POLL_INTERVAL = parseInt(process.env.POLL_INTERVAL || "5", 10) * 1000;
 const BATCH_SIZE    = parseInt(process.env.BATCH_SIZE    || "10", 10);
+const TRANSFER_BATCH_SIZE = Math.max(1, parseInt(process.env.TRANSFER_BATCH_SIZE || "1000", 10));
+const TRANSFER_CHUNKS_PER_POLL = Math.max(1, parseInt(process.env.TRANSFER_CHUNKS_PER_POLL || "5", 10));
+const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 const pool = new Pool({
-  host:     process.env.DB_HOST     || "localhost",
-  port:     parseInt(process.env.DB_PORT || "5432"),
-  database: process.env.DB_NAME     || "gyds_explorer",
-  user:     process.env.DB_USER     || "gyds_admin",
-  password: process.env.DB_PASSWORD,
+  ...(process.env.DATABASE_URL ? { connectionString: process.env.DATABASE_URL } : {
+    host: process.env.DB_HOST || "localhost",
+    port: parseInt(process.env.DB_PORT || "5432"),
+    database: process.env.DB_NAME || "gyds_explorer",
+    user: process.env.DB_USER || "gyds_admin",
+    password: process.env.DB_PASSWORD,
+  }),
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
@@ -262,6 +268,97 @@ async function recordNetworkStats(blockNumber, gasPrice) {
   );
 }
 
+async function ensureTransferIndexSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS token_transfers (
+      chain_id BIGINT NOT NULL,
+      token_address VARCHAR(42) NOT NULL,
+      transaction_hash VARCHAR(66) NOT NULL,
+      log_index INTEGER NOT NULL,
+      block_number BIGINT NOT NULL,
+      transaction_index INTEGER NOT NULL,
+      from_address VARCHAR(42) NOT NULL,
+      to_address VARCHAR(42) NOT NULL,
+      amount NUMERIC(78, 0) NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (chain_id, transaction_hash, log_index)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_token_transfers_asset_block
+    ON token_transfers (chain_id, token_address, block_number DESC, log_index DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_token_transfers_from
+    ON token_transfers (chain_id, from_address, block_number DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_token_transfers_to
+    ON token_transfers (chain_id, to_address, block_number DESC)`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS token_transfer_index_state (
+    chain_id BIGINT PRIMARY KEY,
+    indexed_through BIGINT NOT NULL DEFAULT -1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  )`);
+  await pool.query(`INSERT INTO token_transfer_index_state (chain_id, indexed_through)
+    VALUES ($1, -1) ON CONFLICT (chain_id) DO NOTHING`, [EXPECTED_CHAIN_ID.toString()]);
+}
+
+async function getTransferIndexCursor() {
+  const { rows } = await pool.query(
+    "SELECT indexed_through FROM token_transfer_index_state WHERE chain_id = $1",
+    [EXPECTED_CHAIN_ID.toString()],
+  );
+  return Number(rows[0]?.indexed_through ?? -1);
+}
+
+async function indexTransferRange(fromBlock, toBlock) {
+  const logs = await rpcCall("eth_getLogs", [{
+    fromBlock: `0x${fromBlock.toString(16)}`,
+    toBlock: `0x${toBlock.toString(16)}`,
+    topics: [TRANSFER_TOPIC],
+  }]);
+  if (!Array.isArray(logs)) throw new Error("RPC did not return an array of transfer logs.");
+  const transfers = logs.map(decodeTransferLog).filter(Boolean);
+  await withTransaction(pool, async (client) => {
+    for (const transfer of transfers) {
+      await client.query(
+        `INSERT INTO token_transfers
+          (chain_id, token_address, transaction_hash, log_index, block_number, transaction_index, from_address, to_address, amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (chain_id, transaction_hash, log_index) DO UPDATE SET
+          token_address = EXCLUDED.token_address, block_number = EXCLUDED.block_number,
+          transaction_index = EXCLUDED.transaction_index, from_address = EXCLUDED.from_address,
+          to_address = EXCLUDED.to_address, amount = EXCLUDED.amount`,
+        [EXPECTED_CHAIN_ID.toString(), transfer.tokenAddress, transfer.transactionHash, transfer.logIndex,
+          transfer.blockNumber, transfer.transactionIndex, transfer.fromAddress, transfer.toAddress, transfer.amount],
+      );
+    }
+    await client.query(
+      `UPDATE token_transfer_index_state SET indexed_through = $1, updated_at = NOW() WHERE chain_id = $2`,
+      [toBlock, EXPECTED_CHAIN_ID.toString()],
+    );
+  });
+  return transfers.length;
+}
+
+async function indexTransferHistory(latestBlock) {
+  let cursor = await getTransferIndexCursor();
+  for (let chunk = 0; chunk < TRANSFER_CHUNKS_PER_POLL && cursor < latestBlock; chunk += 1) {
+    const fromBlock = cursor + 1;
+    let batchSize = Math.min(TRANSFER_BATCH_SIZE, latestBlock - cursor);
+    let indexed = false;
+    while (batchSize >= 1 && !indexed) {
+      const toBlock = Math.min(fromBlock + batchSize - 1, latestBlock);
+      try {
+        const count = await indexTransferRange(fromBlock, toBlock);
+        cursor = toBlock;
+        log(`Indexed ${count} token transfer event(s) through block ${cursor}.`);
+        indexed = true;
+      } catch (error) {
+        if (batchSize === 1) throw error;
+        batchSize = Math.max(1, Math.floor(batchSize / 2));
+        warn(`Transfer log range failed; retrying blocks ${fromBlock} with smaller range (${batchSize}): ${error.message}`);
+      }
+    }
+  }
+}
+
 // ---- Block indexing ----------------------------------------
 async function indexBlock(blockNumber) {
   const hexNum = "0x" + blockNumber.toString(16);
@@ -301,49 +398,41 @@ async function pollOnce() {
     }
     const chainHex = await rpcCall("eth_chainId");
     assertExpectedChainId(chainHex, EXPECTED_CHAIN_ID);
-    const latestHex = await rpcCall("eth_blockNumber");
-    const latestBlock = hexToNumber(latestHex);
+    const latestBlock = hexToNumber(await rpcCall("eth_blockNumber"));
 
     if (lastIndexedBlock === 0) {
       lastIndexedBlock = await getLastIndexedBlock();
       log(`Resuming from block ${lastIndexedBlock}. Chain head: ${latestBlock}.`);
     }
 
-    if (latestBlock <= lastIndexedBlock) {
-      // Nothing new
-      return;
-    }
-
-    const from = lastIndexedBlock + 1;
-    const to   = Math.min(from + BATCH_SIZE - 1, latestBlock);
-    log(`Indexing blocks ${from} → ${to} (chain head: ${latestBlock})`);
-
-    for (let n = from; n <= to; n++) {
-      try {
-        await indexBlock(n);
-        lastIndexedBlock = advanceIndexedBlock(lastIndexedBlock, n);
-      } catch (e) {
-        err(`Failed to index block ${n}: ${e.message}`);
-        break; // stop batch on error, retry next poll
+    if (latestBlock > lastIndexedBlock) {
+      const from = lastIndexedBlock + 1;
+      const to = Math.min(from + BATCH_SIZE - 1, latestBlock);
+      log(`Indexing blocks ${from} → ${to} (chain head: ${latestBlock})`);
+      for (let number = from; number <= to; number += 1) {
+        try {
+          await indexBlock(number);
+          lastIndexedBlock = advanceIndexedBlock(lastIndexedBlock, number);
+        } catch (error) {
+          err(`Failed to index block ${number}: ${error.message}`);
+          break;
+        }
       }
     }
 
-    // Record network stats every 10 blocks
+    await indexTransferHistory(latestBlock);
+
     if (lastIndexedBlock > 0 && lastIndexedBlock % 10 === 0) {
       try {
-        const gasPrice = await rpcCall("eth_gasPrice");
-        await recordNetworkStats(lastIndexedBlock, gasPrice);
+        await recordNetworkStats(lastIndexedBlock, await rpcCall("eth_gasPrice"));
       } catch { /* non-fatal */ }
     }
-
-    const behind = latestBlock - lastIndexedBlock;
-    if (behind > 0) {
-      log(`Indexed up to block ${lastIndexedBlock}. Still ${behind} block(s) behind head.`);
-    } else {
-      log(`Fully synced at block ${lastIndexedBlock}.`);
-    }
-  } catch (e) {
-    err(`Poll error: ${e.message}`);
+    const transferCursor = await getTransferIndexCursor();
+    const blocksBehind = latestBlock - lastIndexedBlock;
+    const transferBlocksBehind = latestBlock - transferCursor;
+    log(`Block index: ${blocksBehind <= 0 ? "caught up" : `${blocksBehind} behind`}; token transfers indexed through ${transferCursor} (${Math.max(0, transferBlocksBehind)} behind).`);
+  } catch (error) {
+    err(`Poll error: ${error.message}`);
   } finally {
     isRunning = false;
   }
@@ -358,7 +447,8 @@ async function main() {
   // Test DB connection
   try {
     await pool.query("SELECT NOW()");
-    log("PostgreSQL connected.");
+    await ensureTransferIndexSchema();
+    log("PostgreSQL connected; token transfer index schema is ready.");
   } catch (e) {
     err("Failed to connect to PostgreSQL:", e.message);
     process.exit(1);
