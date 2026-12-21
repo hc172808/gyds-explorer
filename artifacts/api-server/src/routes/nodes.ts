@@ -149,6 +149,86 @@ router.get("/admin", requireAdmin, async (req, res) => {
   }
 });
 
+async function readNodeHealth(node: typeof networkNodesTable.$inferSelect) {
+  const rpcUrl = new URL(node.rpcUrl);
+  const request = async (method: string) => {
+    const response = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method, params: [], id: method }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json() as { result?: unknown; error?: { message?: string } };
+    if (payload.error) throw new Error(payload.error.message || `${method} failed`);
+    return payload.result;
+  };
+
+  const [chainIdResult, blockResult, syncResult, peerResult, infoResult] = await Promise.allSettled([
+    request("eth_chainId"),
+    request("eth_blockNumber"),
+    request("eth_syncing"),
+    request("net_peerCount"),
+    request("admin_nodeInfo"),
+  ]);
+  const expectedChainId = Number(process.env.GYDS_CHAIN_ID || process.env.CHAIN_ID || 198282);
+  const chainId = chainIdResult.status === "fulfilled" && typeof chainIdResult.value === "string"
+    ? Number.parseInt(chainIdResult.value, 16)
+    : null;
+  const blockNumber = blockResult.status === "fulfilled" && typeof blockResult.value === "string"
+    ? Number.parseInt(blockResult.value, 16)
+    : null;
+  const syncingValue = syncResult.status === "fulfilled" ? syncResult.value : null;
+  const syncInfo = syncingValue && typeof syncingValue === "object"
+    ? syncingValue as { currentBlock?: string; highestBlock?: string }
+    : null;
+  const peerCount = peerResult.status === "fulfilled" && typeof peerResult.value === "string"
+    ? Number.parseInt(peerResult.value, 16)
+    : null;
+  const liveEnode = infoResult.status === "fulfilled" && infoResult.value && typeof infoResult.value === "object"
+    ? (infoResult.value as { enode?: unknown }).enode
+    : null;
+  const enode = typeof liveEnode === "string" && validEnode(liveEnode) ? liveEnode.trim() : node.enode;
+  const advertisedHost = enode?.match(/^enode:\/\/[0-9a-fA-F]{128}@([^/:?]+)/)?.[1] || null;
+  const host = advertisedHost || rpcUrl.hostname;
+  const connected = node.isActive && chainId === expectedChainId && blockNumber !== null;
+
+  return {
+    id: node.id,
+    connected,
+    chainId,
+    blockNumber,
+    syncing: syncInfo ? true : syncResult.status === "fulfilled" ? false : null,
+    syncCurrentBlock: syncInfo?.currentBlock ? Number.parseInt(syncInfo.currentBlock, 16) : null,
+    syncHighestBlock: syncInfo?.highestBlock ? Number.parseInt(syncInfo.highestBlock, 16) : null,
+    peerCount,
+    enode: enode || null,
+    ip: host,
+    error: connected ? null : chainId !== null && chainId !== expectedChainId
+      ? `Wrong chain ID ${chainId}; expected ${expectedChainId}`
+      : chainIdResult.status === "rejected" ? chainIdResult.reason instanceof Error ? chainIdResult.reason.message : "RPC unavailable" : "Node is not responding on the expected chain",
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+router.get("/admin/health", requireAdmin, async (req: AdminRequest, res) => {
+  try {
+    const nodes = await db.select().from(networkNodesTable).orderBy(networkNodesTable.name);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await Promise.all(nodes.map(async (node) => {
+      if (!node.isActive) return { id: node.id, connected: false, syncing: null, syncCurrentBlock: null, syncHighestBlock: null, blockNumber: null, chainId: null, peerCount: null, enode: node.enode, ip: node.enode?.match(/^enode:\/\/[0-9a-fA-F]{128}@([^/:?]+)/)?.[1] || new URL(node.rpcUrl).hostname, error: "Node is disabled", checkedAt: new Date().toISOString() };
+      try {
+        return await readNodeHealth(node);
+      } catch (error) {
+        return { id: node.id, connected: false, syncing: null, syncCurrentBlock: null, syncHighestBlock: null, blockNumber: null, chainId: null, peerCount: null, enode: node.enode, ip: node.enode?.match(/^enode:\/\/[0-9a-fA-F]{128}@([^/:?]+)/)?.[1] || new URL(node.rpcUrl).hostname, error: error instanceof Error ? error.message : "Node health check failed", checkedAt: new Date().toISOString() };
+      }
+    })));
+  } catch (err) {
+    req.log.error({ err }, "Fetch live node health error");
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
 // Probe an RPC from the server so localhost and private-network node URLs work.
 router.post("/ping", requireAdmin, async (req: AdminRequest, res) => {
   const rpcUrl = req.body?.rpcUrl;

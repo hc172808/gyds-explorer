@@ -608,10 +608,13 @@ export default function Swap() {
 
       {networkType !== "testnet" && (
         <p className="rounded-lg border border-border bg-secondary/30 p-3 text-sm text-muted-foreground">
-          The exchange always reads GYDS Testnet, regardless of the explorer’s network selector. Wallet transactions switch to testnet and the contract rejects other chains.
+          Swap actions are testnet-only and switch your wallet to chain 198281. This page cannot use Mainnet funds.
         </p>
       )}
 
+      <details className="rounded-2xl border border-border bg-card p-5">
+        <summary className="cursor-pointer text-sm font-semibold">Advanced testnet setup</summary>
+        <div className="mt-4 space-y-4">
       <section className="rounded-2xl border border-border bg-card p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -677,6 +680,8 @@ export default function Swap() {
           <p className="mt-3 text-sm text-muted-foreground">Load the DEX to add WGYDS, then add other testnet ERC-20 contract addresses.</p>
         )}
       </section>
+        </div>
+      </details>
 
       <section className="rounded-2xl border border-primary/30 bg-card p-5">
         <div className="mb-4 flex items-center gap-2">
@@ -719,6 +724,23 @@ export default function Swap() {
         </div>
       </section>
 
+      <details className="rounded-2xl border border-border bg-card p-5">
+        <summary className="cursor-pointer text-sm font-semibold">GYD collateral setup with USDT</summary>
+        <div className="mt-4 space-y-3 text-sm text-muted-foreground">
+          <p>USDT is the intended reserve asset, but this guide is preparation only. No verified USDT contract, Mainnet price feed, multisig, or audited GYD collateral controller is configured here. Do not deposit or approve Mainnet funds through this page.</p>
+          <ol className="list-decimal space-y-2 pl-5">
+            <li>Confirm an official USDT deployment exists on GYDSChain Mainnet (chain 198282); verify its address, source, decimals, issuer backing, and transfer behavior from authoritative sources.</li>
+            <li>Deploy and independently review a vault/controller that credits only the USDT actually received, rejects unsupported token behavior, and enforces conservative reserve backing before minting six-decimal GYD.</li>
+            <li>Configure a verified, fresh USDT/USD oracle feed with stale-data and deviation limits. Issuance and redemption must stop when the feed is invalid.</li>
+            <li>Set a reviewed multisig and timelock, then test deposits, redemptions, pauses, and recovery on a private test environment before any Mainnet rollout.</li>
+          </ol>
+          <p className="text-xs">Until those items are verified and deployed, GYD issuance and redemption remain disabled. The testnet swap below is unrelated to GYD collateral.</p>
+        </div>
+      </details>
+
+      <details className="rounded-2xl border border-border bg-card p-5">
+        <summary className="cursor-pointer text-sm font-semibold">Liquidity tools</summary>
+        <div className="mt-4 space-y-4">
       {wrappedNative && account && (
         <section className="rounded-2xl border border-border bg-card p-5">
           <div className="mb-3 flex items-center gap-2">
@@ -791,8 +813,11 @@ export default function Swap() {
         )}
       </section>
 
+        </div>
+      </details>
+
       <p className="text-xs text-muted-foreground">
-        No contract is deployed by this page automatically. Admins must approve the testnet deployment in their wallet; all swaps, approvals, and liquidity changes require separate wallet confirmation.
+        Testnet approvals and transactions require confirmation in your wallet. No production GYD collateral action is available here.
       </p>
     </main>
   );

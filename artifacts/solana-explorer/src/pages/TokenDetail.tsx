@@ -13,6 +13,7 @@ import { getEthereumProvider } from "@/lib/ethereumProvider";
 import { fetchTokenDetails, fetchTokenHolding, fetchRecentTokenTransfers, validateTokenSend, validateTokenChain } from "@/lib/tokenDetails";
 import { rpcCall } from "@/lib/rpc";
 import { GYD_TOKEN, TGYD_TOKEN } from "@/lib/wallet";
+import { localTokenStorageKey } from "@/lib/networkConfig";
 
 const short = (value: string) => `${value.slice(0, 8)}…${value.slice(-6)}`;
 const unavailable = "Not available";
@@ -67,7 +68,14 @@ export default function TokenDetail() {
     if (network.chainId === null || chain !== BigInt(network.chainId)) throw new Error("Switch your wallet to the selected network before importing this token.");
     const accepted = await provider.request({ method: "wallet_watchAsset", params: { type: "ERC20", options: { address: token.address, symbol: token.symbol, decimals: token.decimals } } as unknown as unknown[] });
     if (accepted !== true) throw new Error("Your wallet did not confirm the token import. Import it manually using the contract address and decimals below.");
-  }, onSuccess: () => toast.success("Token added to wallet"), onError: e => toast.error(e.message) });
+    const storageKey = localTokenStorageKey();
+    const existing = JSON.parse(localStorage.getItem(storageKey) || "[]") as Array<{ address?: string }>;
+    const registry = Array.isArray(existing) ? existing : [];
+    localStorage.setItem(storageKey, JSON.stringify([
+      { address: token.address, name: token.name, symbol: token.symbol, decimals: token.decimals },
+      ...registry.filter(entry => entry.address?.toLowerCase() !== token.address.toLowerCase()),
+    ]));
+  }, onSuccess: () => toast.success("Token added to wallet and explorer balances"), onError: e => toast.error(e.message) });
   const send = useMutation({ mutationFn: async () => {
     const provider = getEthereumProvider();
     if (!provider || !token || !wallet || holding.data === undefined) throw new Error("Connect your wallet and load its token balance first.");

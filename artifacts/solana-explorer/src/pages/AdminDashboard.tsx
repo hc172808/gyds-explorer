@@ -20,6 +20,7 @@ import {
   createNetworkNode,
   deleteNetworkNode,
   fetchAdminNetworkNodes,
+  fetchAdminNetworkNodeHealth,
   fetchCoinSettings,
   fetchNetworkNodes,
   fetchRuntimeNodeSettings,
@@ -30,6 +31,7 @@ import {
   toggleNetworkNode,
   updateNetworkNode,
   updateCoinSetting,
+  type AdminNodeHealth,
   type CoinSetting,
   type NetworkNode,
   type NetworkNodeType,
@@ -408,6 +410,7 @@ function isServerLocalRpc(url: string): boolean {
 
 function NodesTab() {
   const [nodes, setNodes] = useState<NetworkNode[]>([]);
+  const [healthById, setHealthById] = useState<Record<number, AdminNodeHealth>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -425,7 +428,12 @@ function NodesTab() {
     nodesRequestInFlight.current = true;
     if (!silent) setLoading(true);
     try {
-      setNodes(await fetchAdminNetworkNodes());
+      const [loadedNodes, liveHealth] = await Promise.all([
+        fetchAdminNetworkNodes(),
+        fetchAdminNetworkNodeHealth(),
+      ]);
+      setNodes(loadedNodes);
+      setHealthById(Object.fromEntries(liveHealth.map((health) => [health.id, health])));
     } catch (error) {
       if (!silent) {
         toast.error("Could not load network nodes", { description: error instanceof Error ? error.message : "API unavailable" });
@@ -586,21 +594,29 @@ function NodesTab() {
         </div>
         {loading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div> : nodes.length === 0 ? (
           <p className="px-5 py-12 text-center text-sm text-muted-foreground">No nodes configured yet.</p>
-        ) : nodes.map((node) => (
-            <div key={node.id} className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4 last:border-0">
-              <span className={`h-2.5 w-2.5 rounded-full ${node.isActive && node.status === "connected" ? "bg-primary" : node.isActive ? "bg-destructive" : "bg-muted-foreground"}`} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">{node.name}</p><span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] uppercase text-muted-foreground">{node.type}</span><span className={`rounded px-1.5 py-0.5 text-[11px] ${!node.isActive ? "bg-secondary text-muted-foreground" : node.status === "connected" ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}>{!node.isActive ? "Disabled" : node.status === "connected" ? "Connected" : "Disconnected"}</span></div>
-                <p className="break-all font-mono text-xs text-muted-foreground">{node.rpcUrl}</p>
-                {node.enode && <p className="break-all font-mono text-[11px] text-muted-foreground">{node.enode}</p>}
+        ) : nodes.map((node) => {
+            const health = healthById[node.id];
+            const connected = health?.connected ?? node.status === "connected";
+            const enode = health?.enode || node.enode;
+            return (
+              <div key={node.id} className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4 last:border-0">
+                <span className={`h-2.5 w-2.5 rounded-full ${node.isActive && connected ? "bg-primary" : node.isActive ? "bg-destructive" : "bg-muted-foreground"}`} />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium">{node.name}</p><span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] uppercase text-muted-foreground">{node.type}</span><span className={`rounded px-1.5 py-0.5 text-[11px] ${!node.isActive ? "bg-secondary text-muted-foreground" : connected ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive"}`}>{!node.isActive ? "Disabled" : connected ? "Connected" : "Disconnected"}</span><span className="rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">{health?.syncing === true ? `Syncing ${health.syncCurrentBlock?.toLocaleString() ?? "…"} / ${health.syncHighestBlock?.toLocaleString() ?? "…"}` : health?.syncing === false ? "Synced" : "Sync unknown"}</span></div>
+                  <p className="break-all font-mono text-xs text-muted-foreground">RPC: {node.rpcUrl}</p>
+                  <p className="break-all font-mono text-[11px] text-muted-foreground">IP / host: {health?.ip || "Not reported"} · peers: {health?.peerCount ?? "Unavailable"} · head: {health?.blockNumber?.toLocaleString() ?? "Unavailable"} · chain: {health?.chainId ?? "Unavailable"}</p>
+                  {enode && <p className="break-all font-mono text-[11px] text-muted-foreground">Enode: {enode}</p>}
+                  {health?.error && <p className="text-[11px] text-destructive">{health.error}</p>}
+                  {health?.checkedAt && <p className="text-[10px] text-muted-foreground">Checked {new Date(health.checkedAt).toLocaleTimeString()}</p>}
+                </div>
+                <div className="flex items-center gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => beginEdit(node)} className="gap-1.5 text-xs"><Settings className="h-3.5 w-3.5" /> Edit</Button>
+                  <Button variant="ghost" size="sm" onClick={() => toggle(node)} className="text-xs">{node.isActive ? "Disable" : "Enable"}</Button>
+                  <Button variant="ghost" size="sm" onClick={() => remove(node)} className="text-destructive hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>
+                </div>
               </div>
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={() => beginEdit(node)} className="gap-1.5 text-xs"><Settings className="h-3.5 w-3.5" /> Edit</Button>
-                <Button variant="ghost" size="sm" onClick={() => toggle(node)} className="text-xs">{node.isActive ? "Disable" : "Enable"}</Button>
-                <Button variant="ghost" size="sm" onClick={() => remove(node)} className="text-destructive hover:text-destructive"><Trash2 className="h-3.5 w-3.5" /></Button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
       </div>
     </div>
   );

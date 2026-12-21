@@ -89,6 +89,27 @@ export async function fetchAdminNetworkNodes(): Promise<NetworkNode[]> {
   return response.json();
 }
 
+export interface AdminNodeHealth {
+  id: number;
+  connected: boolean;
+  chainId: number | null;
+  blockNumber: number | null;
+  syncing: boolean | null;
+  syncCurrentBlock: number | null;
+  syncHighestBlock: number | null;
+  peerCount: number | null;
+  enode: string | null;
+  ip: string | null;
+  error: string | null;
+  checkedAt: string;
+}
+
+export async function fetchAdminNetworkNodeHealth(): Promise<AdminNodeHealth[]> {
+  const response = await fetch(`${API_BASE}/nodes/admin/health`, { headers: authHeaders(), cache: "no-store" });
+  if (!response.ok) throw new Error(await parseError(response, "Failed to load live node health"));
+  return response.json();
+}
+
 export async function fetchRuntimeNodeSettings(): Promise<RuntimeNodeSettings> {
   const response = await fetch(`${API_BASE}/nodes/runtime-settings`, { headers: authHeaders() });
   if (!response.ok) throw new Error(await parseError(response, "Failed to load runtime node settings"));
