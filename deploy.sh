@@ -535,6 +535,16 @@ CREATE TABLE IF NOT EXISTS system_settings (
     updated_by VARCHAR(42)
 );
 
+-- Mainnet GYD/GYDS DEX quote snapshots collected once per minute
+CREATE TABLE IF NOT EXISTS market_price_snapshots (
+    token_address VARCHAR(42) NOT NULL,
+    sampled_at TIMESTAMPTZ NOT NULL,
+    price NUMERIC(78, 36) NOT NULL CHECK (price > 0),
+    PRIMARY KEY (token_address, sampled_at)
+);
+CREATE INDEX IF NOT EXISTS idx_market_price_snapshots_sampled_at
+    ON market_price_snapshots (sampled_at);
+
 -- Indexes for performance
 
 CREATE INDEX IF NOT EXISTS idx_transactions_block ON transactions(block_number);

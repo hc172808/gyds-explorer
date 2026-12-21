@@ -5,6 +5,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import useSWR from "swr";
 import { fetchTestnetFaucetConfig } from "@/lib/dexSettingsApi";
+import MainnetPriceChart from "@/components/MainnetPriceChart";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useNetwork } from "@/contexts/NetworkContext";
@@ -23,7 +24,8 @@ import {
   GYD_TOKEN,
   switchToGydsNetwork,
 } from "@/lib/wallet";
-import { dashboardPathFor, signInWithWallet } from "@/lib/session";
+import { dashboardPathFor, getStoredSession, signInWithWallet } from "@/lib/session";
+import { getStoredToken } from "@/lib/featureGateApi";
 import { toast } from "sonner";
 
 const ERC20_TRANSFER_ABI = ["function transfer(address to, uint256 amount) returns (bool)"];
@@ -229,10 +231,20 @@ export default function MyWallet() {
     if (networkType !== "testnet" || !address) return;
     setRequestingTestFunds(true);
     try {
+      let session = getStoredSession();
+      if (!session || session.walletAddress.toLowerCase() !== address.toLowerCase() || !getStoredToken()) {
+        session = await signInWithWallet();
+      }
+      if (session.walletAddress.toLowerCase() !== address.toLowerCase()) {
+        throw new Error("The signed-in wallet does not match the active wallet. Switch accounts and try again.");
+      }
+      const token = getStoredToken();
+      if (!token) throw new Error("Your wallet session is missing. Sign in again to claim Testnet funds.");
+
       const response = await fetch(`${API_BASE}/faucet`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ address: session.walletAddress }),
       });
       const result = await response.json() as {
         nativeAmount?: string;
@@ -491,6 +503,8 @@ export default function MyWallet() {
             )}
           </div>
         </div>
+
+        <MainnetPriceChart />
 
         {address && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">

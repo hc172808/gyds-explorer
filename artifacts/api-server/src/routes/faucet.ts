@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { access, writeFile } from "node:fs/promises";
+import jwt from "jsonwebtoken";
 import { and, eq, sql } from "drizzle-orm";
 import { Interface, parseUnits } from "ethers";
 import { Router } from "express";
@@ -7,6 +8,10 @@ import { db } from "@workspace/db";
 import { faucetClaimsTable, systemSettingsTable } from "@workspace/db/schema";
 
 const router = Router();
+const JWT_SECRET = process.env.API_SECRET_KEY || process.env.JWT_SECRET_KEY || process.env.JWT_SECRET || process.env.SESSION_SECRET;
+if (!JWT_SECRET) {
+  throw new Error("API_SECRET_KEY, JWT_SECRET_KEY, JWT_SECRET, or SESSION_SECRET environment variable is required but was not provided.");
+}
 const TESTNET_CHAIN_ID = "0x30689";
 const FAUCET_RPC_URL = process.env.GYDS_TESTNET_FAUCET_RPC_URL
   || (process.env.NODE_ENV === "production"
@@ -170,6 +175,32 @@ function validTxHash(value: unknown): value is string {
 }
 
 router.post("/faucet", async (req, res) => {
+  const authorization = req.headers.authorization;
+  if (!authorization?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Sign in with the wallet that will receive Testnet funds." });
+    return;
+  }
+
+  let authenticatedAddress: string;
+  try {
+    const decoded = jwt.verify(authorization.slice("Bearer ".length), JWT_SECRET) as {
+      walletAddress?: unknown;
+      role?: unknown;
+    };
+    if (
+      typeof decoded.walletAddress !== "string"
+      || !/^0x[a-fA-F0-9]{40}$/.test(decoded.walletAddress)
+      || !["user", "admin", "founder"].includes(String(decoded.role))
+    ) {
+      res.status(401).json({ error: "Sign in with the wallet that will receive Testnet funds." });
+      return;
+    }
+    authenticatedAddress = decoded.walletAddress.toLowerCase();
+  } catch {
+    res.status(401).json({ error: "Your wallet session is invalid or expired. Sign in again to claim Testnet funds." });
+    return;
+  }
+
   if (process.env.NODE_ENV === "production" && process.env.GYDS_TESTNET_FAUCET_ENABLED !== "true") {
     res.status(503).json({ error: "The Testnet faucet is disabled by the server operator." });
     return;
@@ -181,11 +212,16 @@ router.post("/faucet", async (req, res) => {
     return;
   }
 
-  const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
-  if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+  const submittedAddress = typeof req.body?.address === "string" ? req.body.address.trim() : "";
+  if (!/^0x[a-fA-F0-9]{40}$/.test(submittedAddress)) {
     res.status(400).json({ error: "Enter a valid EVM wallet address." });
     return;
   }
+  if (submittedAddress.toLowerCase() !== authenticatedAddress) {
+    res.status(403).json({ error: "Sign in with the wallet that will receive Testnet funds." });
+    return;
+  }
+  const address = authenticatedAddress;
   const walletKey = address.toLowerCase();
   if (inFlight.has(walletKey)) {
     res.status(429).json({ error: "A faucet claim for this wallet is already processing." });

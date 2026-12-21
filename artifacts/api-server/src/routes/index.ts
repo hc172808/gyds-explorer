@@ -9,6 +9,7 @@ import coinSettingsRouter from "./coin-settings";
 import systemSettingsRouter from "./system-settings";
 import faucetRouter from "./faucet";
 import tokenTransfersRouter from "./token-transfers";
+import marketPriceRouter from "./market-price";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use("/coin-settings", coinSettingsRouter);
 router.use("/system", systemSettingsRouter);
 router.use(faucetRouter);
 router.use(tokenTransfersRouter);
+router.use(marketPriceRouter);
 
 export default router;

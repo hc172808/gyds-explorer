@@ -1,6 +1,7 @@
 export * from "./feature-gates";
 export * from "./faucet";
 export * from "./network";
+export * from "./market-price";
 // Export your models here. Add one export per file
 // export * from "./posts";
 //
