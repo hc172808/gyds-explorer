@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { eq, and, inArray } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { featureGatesTable } from "@workspace/db/schema";
-import { DEFAULT_FEATURE_GATES, type FeatureGateId } from "../lib/feature-gates";
+import { ensureFeatureGates, type FeatureGateId } from "../lib/feature-gates";
 
 function hasAdminSession(req: Request): boolean {
   const authorization = req.headers?.authorization;
@@ -25,9 +25,7 @@ export function requireFeatureEnabled(featureIds: FeatureGateId | readonly Featu
       return;
     }
     try {
-      await db.insert(featureGatesTable)
-        .values(DEFAULT_FEATURE_GATES.map((gate) => ({ ...gate, status: true })))
-        .onConflictDoNothing();
+      await ensureFeatureGates();
       const enabled = await db.select({ id: featureGatesTable.id })
         .from(featureGatesTable)
         .where(and(inArray(featureGatesTable.id, requiredIds), eq(featureGatesTable.status, true)))

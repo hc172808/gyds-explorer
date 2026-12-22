@@ -3,15 +3,9 @@ import { db } from "@workspace/db";
 import { featureGatesTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin";
-import { DEFAULT_FEATURE_GATES, FEATURE_GATE_IDS } from "../lib/feature-gates";
+import { ensureFeatureGates, FEATURE_GATE_IDS } from "../lib/feature-gates";
 
 const router = Router();
-
-async function ensureFeatureGates() {
-  await db.insert(featureGatesTable)
-    .values(DEFAULT_FEATURE_GATES.map((gate) => ({ ...gate, status: true })))
-    .onConflictDoNothing();
-}
 
 // Public clients receive only the enabled IDs needed to hide disabled functionality.
 router.get("/", async (req, res) => {
