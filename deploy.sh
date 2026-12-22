@@ -524,8 +524,10 @@ CREATE TABLE IF NOT EXISTS feature_gates (
     name TEXT NOT NULL,
     description TEXT DEFAULT '',
     status BOOLEAN DEFAULT TRUE,
-    updated_at TIMESTAMP DEFAULT NOW()
+    updated_at TIMESTAMP DEFAULT NOW(),
+    updated_by VARCHAR(42)
 );
+ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS updated_by VARCHAR(42);
 
 -- Server-side settings used by the monthly update timer
 CREATE TABLE IF NOT EXISTS system_settings (

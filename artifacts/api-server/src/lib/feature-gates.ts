@@ -1,3 +1,7 @@
+import { sql } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { featureGatesTable } from "@workspace/db/schema";
+
 export const DEFAULT_FEATURE_GATES = [
   { id: "block-explorer", name: "Block Explorer", description: "Allow non-admin users to browse blocks, transactions, and addresses." },
   { id: "token-explorer", name: "Token Explorer", description: "Allow non-admin users to browse token pages and balances." },
@@ -16,3 +20,35 @@ export const DEFAULT_FEATURE_GATES = [
 
 export type FeatureGateId = typeof DEFAULT_FEATURE_GATES[number]["id"];
 export const FEATURE_GATE_IDS = new Set<string>(DEFAULT_FEATURE_GATES.map(({ id }) => id));
+
+// Older deploy scripts created feature_gates without every column the Drizzle schema
+// selects and inserts (notably updated_by), which made every gate query fail.
+async function repairFeatureGateSchema() {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS feature_gates (
+      id VARCHAR(100) PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status BOOLEAN NOT NULL DEFAULT FALSE,
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_by VARCHAR(42)
+    )
+  `);
+  await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS status BOOLEAN NOT NULL DEFAULT FALSE`);
+  await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW()`);
+  await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS updated_by VARCHAR(42)`);
+}
+
+let schemaReady: Promise<void> | null = null;
+
+export async function ensureFeatureGates() {
+  schemaReady ??= repairFeatureGateSchema().catch((err) => {
+    schemaReady = null;
+    throw err;
+  });
+  await schemaReady;
+  await db.insert(featureGatesTable)
+    .values(DEFAULT_FEATURE_GATES.map((gate) => ({ ...gate, status: true })))
+    .onConflictDoNothing();
+}
