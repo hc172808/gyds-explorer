@@ -14,6 +14,8 @@
 #   --branch NAME  Pull a specific branch (default: current branch)
 #   --scheduled    Internal mode: only update when enabled in Admin settings;
 #                  also apply Ubuntu package upgrades
+#   --requested    Internal mode: only update when an admin clicked "Update now";
+#                  records the outcome so the Admin dashboard can show it
 #
 # Every successful update installs dependencies, rebuilds the frontend and API,
 # restarts production processes, reloads nginx, and verifies service health.
@@ -40,10 +42,12 @@ WEB_PORT="${WEB_PORT:-8080}"
 # ---------- Flags ----------
 BRANCH=""
 SCHEDULED=false
+REQUESTED=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --scheduled)   SCHEDULED=true; shift ;;
+    --requested)   REQUESTED=true; shift ;;
     --branch)
       [ "$#" -ge 2 ] || { printf '%s\n' "--branch requires a branch name" >&2; exit 2; }
       BRANCH="$2"
@@ -69,7 +73,7 @@ NC='\033[0m'
 
 log()  { local msg="[$(date '+%Y-%m-%d %H:%M:%S')] [✓] $1"; echo -e "${GREEN}${msg}${NC}"; echo "$msg" >> "${LOG_FILE}" 2>/dev/null || true; }
 warn() { local msg="[$(date '+%Y-%m-%d %H:%M:%S')] [⚠] $1"; echo -e "${YELLOW}${msg}${NC}"; echo "$msg" >> "${LOG_FILE}" 2>/dev/null || true; }
-err()  { local msg="[$(date '+%Y-%m-%d %H:%M:%S')] [✗] $1"; echo -e "${RED}${msg}${NC}";    echo "$msg" >> "${LOG_FILE}" 2>/dev/null || true; exit 1; }
+err()  { LAST_ERROR="$1"; local msg="[$(date '+%Y-%m-%d %H:%M:%S')] [✗] $1"; echo -e "${RED}${msg}${NC}";    echo "$msg" >> "${LOG_FILE}" 2>/dev/null || true; exit 1; }
 info() { local msg="[$(date '+%Y-%m-%d %H:%M:%S')] [ℹ] $1"; echo -e "${CYAN}${msg}${NC}";  echo "$msg" >> "${LOG_FILE}" 2>/dev/null || true; }
 
 version_at_least() {
@@ -127,6 +131,75 @@ database_psql() {
 database_query() {
   database_psql -Atq -c "$1"
 }
+
+if [ "${SCHEDULED}" = true ] && [ "${REQUESTED}" = true ]; then
+  printf '%s\n' "--scheduled and --requested cannot be combined" >&2
+  exit 2
+fi
+
+# Serialize manual, scheduled, and admin-requested runs.
+LOCK_FILE="${LOCK_FILE:-/run/lock/gyds-explorer-update.lock}"
+if command -v flock >/dev/null 2>&1 && [ -w "$(dirname "${LOCK_FILE}")" ]; then
+  exec 9>>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    if [ "${REQUESTED}" = true ] || [ "${SCHEDULED}" = true ]; then
+      # Leave any pending admin request in place; the runner retries next minute.
+      exit 0
+    fi
+    err "Another GYDS Explorer update is already running."
+  fi
+fi
+
+MANUAL_UPDATE_KEY="manual_update_request"
+LAST_ERROR=""
+
+record_requested_result() {
+  local exit_code=$?
+  local status="succeeded"
+  local message="Update completed."
+  if [ "${exit_code}" -ne 0 ]; then
+    status="failed"
+    message="${LAST_ERROR:-Update failed with exit code ${exit_code}.} See ${LOG_FILE} on the server."
+  fi
+  message="${message:0:500}"
+  ( database_psql -Atq \
+      -v key="${MANUAL_UPDATE_KEY}" \
+      -v status="${status}" \
+      -v message="${message}" \
+      -v from_commit="${CURRENT_COMMIT:-}" \
+      -v to_commit="${NEW_COMMIT:-}" <<'SQL'
+UPDATE system_settings
+   SET value = (value::jsonb || jsonb_build_object(
+         'status', :'status',
+         'finishedAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+         'fromCommit', NULLIF(:'from_commit', ''),
+         'toCommit', NULLIF(:'to_commit', ''),
+         'message', :'message'))::text,
+       updated_at = NOW()
+ WHERE key = :'key' AND value::jsonb->>'status' = 'running';
+SQL
+  ) >/dev/null 2>&1 || true
+  exit "${exit_code}"
+}
+
+if [ "${REQUESTED}" = true ]; then
+  CLAIMED="$(database_psql -Atq -v key="${MANUAL_UPDATE_KEY}" <<'SQL'
+UPDATE system_settings
+   SET value = (value::jsonb || jsonb_build_object(
+         'status', 'running',
+         'startedAt', to_char(NOW() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+         'message', 'Pulling from Git and rebuilding.'))::text,
+       updated_at = NOW()
+ WHERE key = :'key' AND value::jsonb->>'status' = 'requested'
+RETURNING 1;
+SQL
+)" || err "Could not read the admin update request."
+  if [ "${CLAIMED}" != "1" ]; then
+    exit 0
+  fi
+  trap record_requested_result EXIT
+  info "Admin-requested update claimed; starting update."
+fi
 
 if [ "${SCHEDULED}" = true ]; then
   # Keep an existing Ubuntu timer aligned with this checkout before checking

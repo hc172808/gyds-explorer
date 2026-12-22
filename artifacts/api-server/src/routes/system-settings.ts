@@ -8,7 +8,7 @@ import {
   UpdateAutoUpdateSettingsBody,
   UpdateAutoUpdateSettingsResponse,
 } from "@workspace/api-zod";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin";
 import { requireFeatureEnabled } from "../middlewares/requireFeatureEnabled";
 
@@ -17,6 +17,10 @@ const AUTO_UPDATE_KEY = "auto_update_enabled";
 const AUTO_UPDATE_SCHEDULE = "15th of each month at 03:00";
 const AUTO_UPDATE_TIME_ZONE = "America/Guyana";
 const AUTO_UPDATE_TIMER_FILE = "/etc/systemd/system/gyds-explorer-auto-update.timer";
+const MANUAL_UPDATE_KEY = "manual_update_request";
+const MANUAL_UPDATE_TIMER_FILE = "/etc/systemd/system/gyds-explorer-update-request.timer";
+const MANUAL_UPDATE_REQUEST_STALE = "30 minutes";
+const MANUAL_UPDATE_RUNNING_STALE = "3 hours";
 const MAINNET_DEX_KEY = "mainnet_dex_config";
 const ADDITIONAL_NETWORK_RPC_KEY = "additional_network_rpc_settings";
 const TESTNET_FAUCET_AMOUNT_KEY = "testnet_faucet_native_amount";
@@ -94,6 +98,10 @@ const EMPTY_MAINNET_DEX_CONFIG: MainnetDexConfig = {
 
 function isAutoUpdateSchedulerInstalled() {
   return existsSync(AUTO_UPDATE_TIMER_FILE);
+}
+
+function isManualUpdateRunnerInstalled() {
+  return existsSync(MANUAL_UPDATE_TIMER_FILE);
 }
 
 // Wallet-facing URLs are intentionally separate from private node upstreams.
@@ -774,6 +782,112 @@ router.put("/auto-update", requireAdmin, async (req: AdminRequest, res): Promise
   } catch (err) {
     req.log.error({ err }, "Update automatic update settings error");
     res.status(500).json({ error: "Could not update automatic update settings" });
+  }
+});
+
+type ManualUpdateStatus = "idle" | "requested" | "running" | "succeeded" | "failed";
+const MANUAL_UPDATE_STATUSES: readonly ManualUpdateStatus[] = ["requested", "running", "succeeded", "failed"];
+
+function optionalString(value: unknown, maxLength: number): string | null {
+  return typeof value === "string" && value.length > 0 ? value.slice(0, maxLength) : null;
+}
+
+export function makeManualUpdateResponse(rawValue: string | null | undefined, updatedAt: Date | null) {
+  let stored: Record<string, unknown> = {};
+  try {
+    const parsed = rawValue ? JSON.parse(rawValue) : {};
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) stored = parsed;
+  } catch {
+    stored = {};
+  }
+  const status = MANUAL_UPDATE_STATUSES.includes(stored.status as ManualUpdateStatus)
+    ? stored.status as ManualUpdateStatus
+    : "idle";
+  return {
+    runnerInstalled: isManualUpdateRunnerInstalled(),
+    status,
+    requestedAt: optionalString(stored.requestedAt, 40),
+    requestedBy: optionalString(stored.requestedBy, 42),
+    startedAt: optionalString(stored.startedAt, 40),
+    finishedAt: optionalString(stored.finishedAt, 40),
+    fromCommit: optionalString(stored.fromCommit, 40),
+    toCommit: optionalString(stored.toCommit, 40),
+    message: optionalString(stored.message, 500),
+    updatedAt: updatedAt?.toISOString() ?? null,
+  };
+}
+
+async function readManualUpdateSetting() {
+  const [setting] = await db
+    .select({ value: systemSettingsTable.value, updatedAt: systemSettingsTable.updatedAt })
+    .from(systemSettingsTable)
+    .where(eq(systemSettingsTable.key, MANUAL_UPDATE_KEY))
+    .limit(1);
+  return setting;
+}
+
+router.get("/manual-update", requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const setting = await readManualUpdateSetting();
+    res.setHeader("Cache-Control", "no-store");
+    res.json(makeManualUpdateResponse(setting?.value, setting?.updatedAt ?? null));
+  } catch (err) {
+    req.log.error({ err }, "Read manual update status error");
+    res.status(500).json({ error: "Could not read update status." });
+  }
+});
+
+router.post("/manual-update", requireAdmin, async (req: AdminRequest, res): Promise<void> => {
+  if (req.body && (typeof req.body !== "object" || Array.isArray(req.body) || Object.keys(req.body).length > 0)) {
+    res.status(400).json({ error: "This request does not accept any fields." });
+    return;
+  }
+  if (!isManualUpdateRunnerInstalled()) {
+    res.status(503).json({
+      error: "The update runner is not installed on this server. Run sudo ./update.sh on the Ubuntu server first.",
+    });
+    return;
+  }
+
+  const requestedBy = req.admin!.walletAddress;
+  const value = JSON.stringify({
+    status: "requested",
+    requestedAt: new Date().toISOString(),
+    requestedBy,
+    message: "Waiting for the server update runner.",
+  });
+
+  try {
+    // Only replace the request when nothing is pending or running. Stale
+    // states (runner never picked it up, or the server died mid-update) can be retried.
+    const result = await db.execute(sql`
+      INSERT INTO system_settings (key, value, updated_at, updated_by)
+      VALUES (${MANUAL_UPDATE_KEY}, ${value}, NOW(), ${requestedBy})
+      ON CONFLICT (key) DO UPDATE
+        SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by
+        WHERE NOT (
+          (system_settings.value::jsonb->>'status' = 'requested'
+            AND system_settings.updated_at > NOW() - ${MANUAL_UPDATE_REQUEST_STALE}::interval)
+          OR (system_settings.value::jsonb->>'status' = 'running'
+            AND system_settings.updated_at > NOW() - ${MANUAL_UPDATE_RUNNING_STALE}::interval)
+        )
+      RETURNING value, updated_at
+    `);
+    const row = result.rows[0] as { value: string; updated_at: Date | string } | undefined;
+    res.setHeader("Cache-Control", "no-store");
+    if (!row) {
+      const current = await readManualUpdateSetting();
+      res.status(409).json({
+        error: "An update is already queued or running.",
+        ...makeManualUpdateResponse(current?.value, current?.updatedAt ?? null),
+      });
+      return;
+    }
+    req.log.info({ by: requestedBy }, "Admin requested Git update and rebuild");
+    res.status(202).json(makeManualUpdateResponse(row.value, new Date(row.updated_at)));
+  } catch (err) {
+    req.log.error({ err }, "Request manual update error");
+    res.status(500).json({ error: "Could not queue the update." });
   }
 });
 

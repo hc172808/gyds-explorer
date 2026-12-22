@@ -45,8 +45,41 @@ Unit=gyds-explorer-auto-update.service
 WantedBy=timers.target
 EOF
 
+# The admin "Update now" button only stores a request in the database. This
+# root runner polls for that request and performs the update outside the API.
+cat > "${UNIT_DIR}/gyds-explorer-update-request.service" <<EOF
+[Unit]
+Description=Run an admin-requested GYDS Explorer update
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Environment=APP_DIR=${APP_DIR}
+WorkingDirectory=${APP_DIR}
+ExecStart=/bin/bash ${APP_DIR}/update.sh --requested
+EOF
+
+cat > "${UNIT_DIR}/gyds-explorer-update-request.timer" <<'EOF'
+[Unit]
+Description=Check for admin-requested GYDS Explorer updates every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Unit=gyds-explorer-update-request.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
 systemctl daemon-reload
 systemctl enable gyds-explorer-auto-update.timer
 systemctl restart gyds-explorer-auto-update.timer
+systemctl enable gyds-explorer-update-request.timer
+systemctl restart gyds-explorer-update-request.timer
 echo "Installed monthly timer: day 15 at 03:00 America/Guyana time."
-systemctl list-timers gyds-explorer-auto-update.timer --no-pager
+echo "Installed admin update-request runner (checks every minute)."
+systemctl list-timers gyds-explorer-auto-update.timer gyds-explorer-update-request.timer --no-pager
