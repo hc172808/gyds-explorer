@@ -34,6 +34,23 @@ test("manual update installs the scheduler and the API detects the installed tim
   assert.doesNotMatch(files.api, /AUTO_UPDATE_SCHEDULER_AVAILABLE/);
 });
 
+test("admin Update now button queues a request that only the root runner executes", () => {
+  assert.match(files.installer, /gyds-explorer-update-request\.timer/);
+  assert.match(files.installer, /update\.sh --requested/);
+  assert.match(files.updateScript, /--requested\)\s+REQUESTED=true/);
+  assert.match(files.updateScript, /flock -n 9/);
+  assert.match(files.updateScript, /value::jsonb->>'status' = 'requested'/);
+  assert.match(files.updateScript, /trap record_requested_result EXIT/);
+  for (const source of [files.api, files.legacyApi]) {
+    assert.match(source, /manual-update/);
+    assert.match(source, /gyds-explorer-update-request\.timer/);
+    assert.doesNotMatch(source, /child_process|execSync|spawn\(/);
+  }
+  assert.match(files.api, /router\.post\("\/manual-update", requireAdmin/);
+  assert.match(files.legacyApi, /app\.post\("\/api\/system\/manual-update", requireAdmin/);
+  assert.match(files.adminUi, /<ManualUpdatePanel \/>/);
+});
+
 test("application updates always install, rebuild, restart, and check service health", () => {
   assert.doesNotMatch(files.updateScript, /--skip-deps|--skip-build|--no-restart/);
   assert.match(files.updateScript, /npm install --legacy-peer-deps/);

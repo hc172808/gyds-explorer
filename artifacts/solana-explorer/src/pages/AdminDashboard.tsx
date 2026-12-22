@@ -40,6 +40,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { fetchAutoUpdateSettings, saveAutoUpdateSettings, type AutoUpdateSettings } from "@/lib/systemSettingsApi";
 import RpcStatusPanel from "@/components/RpcStatusPanel";
+import ManualUpdatePanel from "@/components/ManualUpdatePanel";
 import WalletRpcSettings from "@/components/WalletRpcSettings";
 import AdditionalNetworkRpcSettings from "@/components/AdditionalNetworkRpcSettings";
 import { BrowserProvider, Contract, JsonRpcProvider, formatUnits, isAddress, parseUnits } from "ethers";
@@ -2022,7 +2023,12 @@ const AdminDashboard = () => {
         {activeTab === "dex"     && <><MainnetDexSettings /><Swap adminMode /></>}
         {activeTab === "gyd"     && <div className="flex flex-col gap-5"><GydCollateralDraftSettings /><GydReserveMonitor /></div>}
         {activeTab === "markets" && <CoinGeckoMarketSettings />}
-        {activeTab === "updates" && <AutoUpdateSettingsTab />}
+        {activeTab === "updates" && (
+          <>
+            <AutoUpdateSettingsTab />
+            <ManualUpdatePanel />
+          </>
+        )}
         {activeTab === "wallets" && <AdminWalletsTab />}
       </motion.div>
     </div>
