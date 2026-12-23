@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { formatUnits, Interface, isAddress, parseUnits, type InterfaceAbi } from "ethers";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { db } from "@workspace/db";
 import { systemSettingsTable } from "@workspace/db/schema";
 import {
@@ -124,6 +124,31 @@ export function validateWalletRpcUrls(value: unknown): string[] {
   }))];
 }
 
+// Without an admin override, wallets must use this deployment's own RPC proxy
+// so traffic reaches the nodes configured on this server, not a hosted fallback.
+function defaultWalletRpcUrls(req: Request, network: "mainnet" | "testnet"): string[] {
+  const headers = req.headers ?? {};
+  const forwardedProto = String(headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const forwardedHost = String(headers["x-forwarded-host"] || "").split(",")[0].trim();
+  const proto = forwardedProto === "https" || forwardedProto === "http"
+    ? forwardedProto
+    : req.protocol || "http";
+  const host = forwardedHost || (typeof req.get === "function" ? req.get("host") : "") || "localhost";
+  const origin = `${proto}://${host}`;
+  const configured = (process.env.PUBLIC_WALLET_RPC_URL || process.env.VITE_PUBLIC_WALLET_RPC_URL || "").trim();
+  let raw = configured || `${origin}/api/rpc`;
+  if (raw.startsWith("/")) raw = `${origin}${raw}`;
+  try {
+    const url = new URL(raw);
+    if (!url.pathname || url.pathname === "/") url.pathname = "/api/rpc";
+    url.search = "";
+    url.searchParams.set("network", network);
+    return [url.toString()];
+  } catch {
+    return [`${origin}/api/rpc?network=${network}`];
+  }
+}
+
 router.get("/wallet-rpc", requireFeatureEnabled("wallet"), async (req, res) => {
   const network = req.query.network ?? "mainnet";
   if (network !== "mainnet" && network !== "testnet") {
@@ -133,9 +158,12 @@ router.get("/wallet-rpc", requireFeatureEnabled("wallet"), async (req, res) => {
   try {
     const [setting] = await db.select({ value: systemSettingsTable.value })
       .from(systemSettingsTable).where(eq(systemSettingsTable.key, `wallet_rpc_${network}`)).limit(1);
-    const fallback = new URL(process.env.PUBLIC_WALLET_RPC_URL || "https://app.netlifegy.com/api/rpc");
-    fallback.searchParams.set("network", network);
-    const rpcUrls = validateWalletRpcUrls(setting ? JSON.parse(setting.value) : [fallback.toString()]);
+    let rpcUrls: string[];
+    try {
+      rpcUrls = setting ? validateWalletRpcUrls(JSON.parse(setting.value)) : defaultWalletRpcUrls(req, network);
+    } catch {
+      rpcUrls = defaultWalletRpcUrls(req, network);
+    }
     res.setHeader("Cache-Control", "no-store");
     res.json({ network, rpcUrls });
   } catch (err) {

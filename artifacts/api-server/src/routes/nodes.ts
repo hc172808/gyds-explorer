@@ -1,11 +1,13 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { networkNodesTable } from "@workspace/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin";
 
 const router = Router();
 const NODE_TYPES = ["main", "full", "lite", "rpc", "boost", "validator", "boot"] as const;
+const RPC_NODE_TYPES = ["main", "full", "lite", "rpc", "boost"] as const;
+const KNOWN_GYDS_CHAIN_IDS = [198282, 198281] as const;
 const PUBLIC_NODE_FIELDS = {
   id: networkNodesTable.id,
   name: networkNodesTable.name,
@@ -13,6 +15,17 @@ const PUBLIC_NODE_FIELDS = {
   status: networkNodesTable.status,
   isActive: networkNodesTable.isActive,
 } as const;
+
+// Accept any known GYDS chain when no explicit chain ID is configured so
+// testnet (198281) and mainnet (198282) nodes both show their live status.
+function expectedChainIds(): number[] {
+  const configured = Number(
+    process.env.GYDS_CHAIN_ID || process.env.CHAIN_ID || process.env.REPLIT_CHAIN_ID,
+  );
+  return Number.isSafeInteger(configured) && configured > 0
+    ? [configured]
+    : [...KNOWN_GYDS_CHAIN_IDS];
+}
 
 function validId(value: unknown): number | null {
   if (typeof value !== "string") return null;
@@ -129,10 +142,12 @@ function nodeValues(body: Record<string, unknown>, partial = false) {
   return { values };
 }
 
-// Public consumers only see connected nodes so the wallet can read balances.
+// Public consumers only see active RPC-capable nodes so the wallet can read balances.
 router.get("/", async (req, res) => {
   try {
-    res.json(await db.select(PUBLIC_NODE_FIELDS).from(networkNodesTable).where(eq(networkNodesTable.isActive, true)).orderBy(networkNodesTable.name));
+    res.json(await db.select(PUBLIC_NODE_FIELDS).from(networkNodesTable)
+      .where(and(eq(networkNodesTable.isActive, true), inArray(networkNodesTable.type, RPC_NODE_TYPES)))
+      .orderBy(networkNodesTable.name));
   } catch (err) {
     req.log.error({ err }, "Fetch public nodes error");
     res.status(500).json({ error: "Internal server error" });
@@ -171,7 +186,7 @@ async function readNodeHealth(node: typeof networkNodesTable.$inferSelect) {
     request("net_peerCount"),
     request("admin_nodeInfo"),
   ]);
-  const expectedChainId = Number(process.env.GYDS_CHAIN_ID || process.env.CHAIN_ID || 198282);
+  const chainIds = expectedChainIds();
   const chainId = chainIdResult.status === "fulfilled" && typeof chainIdResult.value === "string"
     ? Number.parseInt(chainIdResult.value, 16)
     : null;
@@ -191,7 +206,8 @@ async function readNodeHealth(node: typeof networkNodesTable.$inferSelect) {
   const enode = typeof liveEnode === "string" && validEnode(liveEnode) ? liveEnode.trim() : node.enode;
   const advertisedHost = enode?.match(/^enode:\/\/[0-9a-fA-F]{128}@([^/:?]+)/)?.[1] || null;
   const host = advertisedHost || rpcUrl.hostname;
-  const connected = node.isActive && chainId === expectedChainId && blockNumber !== null;
+  const chainIdMatches = chainId !== null && chainIds.includes(chainId);
+  const connected = node.isActive && chainIdMatches && blockNumber !== null;
 
   return {
     id: node.id,
@@ -204,8 +220,8 @@ async function readNodeHealth(node: typeof networkNodesTable.$inferSelect) {
     peerCount,
     enode: enode || null,
     ip: host,
-    error: connected ? null : chainId !== null && chainId !== expectedChainId
-      ? `Wrong chain ID ${chainId}; expected ${expectedChainId}`
+    error: connected ? null : chainId !== null && !chainIdMatches
+      ? `Wrong chain ID ${chainId}; expected ${chainIds.join(" or ")}`
       : chainIdResult.status === "rejected" ? chainIdResult.reason instanceof Error ? chainIdResult.reason.message : "RPC unavailable" : "Node is not responding on the expected chain",
     checkedAt: new Date().toISOString(),
   };
@@ -214,15 +230,22 @@ async function readNodeHealth(node: typeof networkNodesTable.$inferSelect) {
 router.get("/admin/health", requireAdmin, async (req: AdminRequest, res) => {
   try {
     const nodes = await db.select().from(networkNodesTable).orderBy(networkNodesTable.name);
-    res.setHeader("Cache-Control", "no-store");
-    res.json(await Promise.all(nodes.map(async (node) => {
+    const health = await Promise.all(nodes.map(async (node) => {
       if (!node.isActive) return { id: node.id, connected: false, syncing: null, syncCurrentBlock: null, syncHighestBlock: null, blockNumber: null, chainId: null, peerCount: null, enode: node.enode, ip: node.enode?.match(/^enode:\/\/[0-9a-fA-F]{128}@([^/:?]+)/)?.[1] || new URL(node.rpcUrl).hostname, error: "Node is disabled", checkedAt: new Date().toISOString() };
       try {
         return await readNodeHealth(node);
       } catch (error) {
         return { id: node.id, connected: false, syncing: null, syncCurrentBlock: null, syncHighestBlock: null, blockNumber: null, chainId: null, peerCount: null, enode: node.enode, ip: node.enode?.match(/^enode:\/\/[0-9a-fA-F]{128}@([^/:?]+)/)?.[1] || new URL(node.rpcUrl).hostname, error: error instanceof Error ? error.message : "Node health check failed", checkedAt: new Date().toISOString() };
       }
-    })));
+    }));
+    // Keep the stored status aligned with the live probe even if the worker is down.
+    const statusById = new Map(nodes.map((node) => [node.id, node.status]));
+    const stale = health.filter((entry) => statusById.get(entry.id) !== (entry.connected ? "connected" : "disconnected"));
+    await Promise.allSettled(stale.map((entry) => db.update(networkNodesTable)
+      .set({ status: entry.connected ? "connected" : "disconnected", updatedAt: new Date() })
+      .where(eq(networkNodesTable.id, entry.id))));
+    res.setHeader("Cache-Control", "no-store");
+    res.json(health);
   } catch (err) {
     req.log.error({ err }, "Fetch live node health error");
     res.status(500).json({ error: "Internal server error" });
@@ -258,23 +281,15 @@ router.post("/ping", requireAdmin, async (req: AdminRequest, res) => {
       res.json({ ok: false, error: "RPC returned no chain ID" });
       return;
     }
-    const configuredChainId = Number(
-      process.env.GYDS_CHAIN_ID ||
-      process.env.CHAIN_ID ||
-      process.env.REPLIT_CHAIN_ID ||
-      198282,
-    );
-    const expectedChainId = Number.isSafeInteger(configuredChainId) && configuredChainId > 0
-      ? configuredChainId
-      : 198282;
+    const chainIds = expectedChainIds();
     const blockNumber = block.result ? Number.parseInt(block.result, 16) : undefined;
-    if (chainId !== expectedChainId) {
+    if (!chainIds.includes(chainId)) {
       res.json({
         ok: false,
         chainId,
         blockNumber,
         latencyMs: Date.now() - started,
-        error: `Wrong chain ID: expected ${expectedChainId}, received ${chainId}`,
+        error: `Wrong chain ID: expected ${chainIds.join(" or ")}, received ${chainId}`,
       });
       return;
     }

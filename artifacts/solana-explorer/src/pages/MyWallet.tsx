@@ -125,7 +125,10 @@ export default function MyWallet() {
 
   const loadConfiguration = useCallback(async () => {
     const [nodeResult, coinResult] = await Promise.allSettled([fetchNetworkNodes(), fetchCoinSettings()]);
-    const configuredNodes = nodeResult.status === "fulfilled" ? nodeResult.value.filter((node) => node.isActive && node.type !== "boot") : [];
+    const rpcNodeTypes = new Set<PublicNetworkNode["type"]>(["main", "full", "lite", "rpc", "boost"]);
+    const configuredNodes = nodeResult.status === "fulfilled"
+      ? nodeResult.value.filter((node) => node.isActive && rpcNodeTypes.has(node.type))
+      : [];
     setNodes(configuredNodes.length ? configuredNodes : [fallbackNode]);
     if (networkType === "mainnet" && coinResult.status === "fulfilled" && coinResult.value.length) {
       setCoins(coinResult.value);

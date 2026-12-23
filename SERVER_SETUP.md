@@ -571,3 +571,32 @@ sudo bash check-services.sh
 If an update reports a failed build, fix that before restarting services.
 Inspect `nginx -t`, `pm2 list`, `pm2 logs`, and the systemd node journal rather
 than opening additional ports.
+
+## 9. Fix nodes showing Disconnected / wallet RPC repair
+
+If nodes work when tested directly but Admin → Nodes shows Disconnected or
+wallets import the hosted `app.netlifegy.com` RPC, update the code and run the
+repair script on the server:
+
+```bash
+cd /var/www/gyds-explorer
+sudo ./update.sh
+sudo ./fix-nodes-connectivity.sh --url https://your-domain.com
+```
+
+What the script does:
+
+- Enables every feature gate once (disable any of them later in the UI at
+  `/feature-gates`).
+- Probes every node's RPC URL from the server and writes the correct
+  `connected` / `disconnected` status to PostgreSQL.
+- Sets `wallet_rpc_mainnet` / `wallet_rpc_testnet` to
+  `https://your-domain.com/api/rpc?network=...` so wallet imports go through this
+  server's node catalog instead of the hosted fallback.
+- Restarts `gyds-api` and checks `/api/feature-gates`, `/api/nodes`, and the
+  mainnet RPC proxy.
+
+Use `--url` when the public address is not auto-detected. Use `--features-only`
+or `--nodes-only` to run one part, and `--no-restart` to skip the PM2 restart.
+Wallets cache the RPC URL from the first import: after running the script,
+remove and re-add the network (or edit its RPC URL) in the wallet extension.
