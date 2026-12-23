@@ -102,14 +102,13 @@ async function handleRpc(req: Request, res: Response) {
         return;
       }
       endpoints = [node.rpcUrl];
-    } else if (network === "mainnet") {
+    } else {
       const nodes = await db.select({ rpcUrl: networkNodesTable.rpcUrl })
         .from(networkNodesTable)
         .where(and(eq(networkNodesTable.isActive, true), inArray(networkNodesTable.type, ["main", "full", "lite", "rpc", "boost"])));
-      // Prefer the local Replit test nodes so an unavailable production
-      // endpoint cannot delay or mask the development network.
       // Admin-configured node records take precedence over environment
-      // fallbacks so dashboard changes are effective immediately.
+      // fallbacks so dashboard changes are effective immediately. The chain
+      // check below rejects nodes that belong to the other network.
       endpoints = uniqueHttpEndpoints([...nodes.map((node) => node.rpcUrl), ...endpoints]);
     }
   } catch {

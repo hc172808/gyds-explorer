@@ -7,16 +7,26 @@ function firstHttpUrl(...values) {
   return values.find((value) => typeof value === "string" && /^https?:\/\//i.test(value));
 }
 
-function getExpectedChainId() {
+const KNOWN_GYDS_CHAIN_IDS = [198282, 198281];
+
+function getConfiguredChainId() {
   const configured = Number(
     process.env.GYDS_CHAIN_ID ||
     process.env.CHAIN_ID ||
-    process.env.REPLIT_CHAIN_ID ||
-    (process.env.NODE_ENV === "production" ? 198282 : 198281),
+    process.env.REPLIT_CHAIN_ID,
   );
-  return Number.isSafeInteger(configured) && configured > 0
-    ? configured
-    : process.env.NODE_ENV === "production" ? 198282 : 198281;
+  return Number.isSafeInteger(configured) && configured > 0 ? configured : null;
+}
+
+// Without an explicit chain setting, accept either GYDS network so testnet and
+// mainnet nodes both report connected instead of being marked wrong-chain.
+function getNodeExpectedChainIds() {
+  const configured = getConfiguredChainId();
+  return configured ? [configured] : [...KNOWN_GYDS_CHAIN_IDS];
+}
+
+function chainKey(expectedChainIds) {
+  return Array.isArray(expectedChainIds) ? expectedChainIds.join(",") : String(expectedChainIds);
 }
 
 function getEnvironmentRpcEndpoints(localChainId) {
@@ -94,6 +104,7 @@ function writeLog(logger, level, fields, message) {
 }
 
 async function checkRpc(rpcUrl, expectedChainId) {
+  const expectedChainIds = Array.isArray(expectedChainId) ? expectedChainId : [expectedChainId];
   let parsedUrl;
   try {
     parsedUrl = new URL(rpcUrl);
@@ -139,10 +150,10 @@ async function checkRpc(rpcUrl, expectedChainId) {
     if (!Number.isSafeInteger(blockNumber)) {
       return { status: "disconnected", reason: "RPC returned an invalid block number" };
     }
-    if (chainId !== expectedChainId) {
+    if (!expectedChainIds.includes(chainId)) {
       return {
         status: "disconnected",
-        reason: `Wrong chain ID ${chainId}; expected ${expectedChainId}`,
+        reason: `Wrong chain ID ${chainId}; expected ${expectedChainIds.join(" or ")}`,
       };
     }
     return { status: "connected", chainId, blockNumber };
@@ -164,8 +175,10 @@ function startNodeHealthMonitor({
   }
   if (activeStop) return activeStop;
 
-  const expectedChainId = getExpectedChainId();
-  const environmentEndpoints = getEnvironmentRpcEndpoints(expectedChainId);
+  const configuredChainId = getConfiguredChainId();
+  const nodeExpectedChainIds = getNodeExpectedChainIds();
+  const localChainId = configuredChainId ?? (process.env.NODE_ENV === "production" ? 198282 : 198281);
+  const environmentEndpoints = getEnvironmentRpcEndpoints(localChainId);
   const previousEnvironmentStatuses = new Map();
   let checking = false;
   let lastDatabaseErrorAt = 0;
@@ -184,11 +197,11 @@ function startNodeHealthMonitor({
       for (const node of rows.filter((row) => row.is_active)) {
         const rpcUrl = String(node.rpc_url || "").trim();
         if (!rpcUrl) continue;
-        const key = `${rpcUrl}\u0000${expectedChainId}`;
-        targets.set(key, { rpcUrl, expectedChainId });
+        const key = `${rpcUrl}\u0000${chainKey(nodeExpectedChainIds)}`;
+        targets.set(key, { rpcUrl, expectedChainId: nodeExpectedChainIds });
       }
       for (const endpoint of environmentEndpoints) {
-        const key = `${endpoint.rpcUrl}\u0000${endpoint.expectedChainId}`;
+        const key = `${endpoint.rpcUrl}\u0000${chainKey(endpoint.expectedChainId)}`;
         targets.set(key, {
           rpcUrl: endpoint.rpcUrl,
           expectedChainId: endpoint.expectedChainId,
@@ -203,7 +216,7 @@ function startNodeHealthMonitor({
       const updates = rows.filter((node) => {
         const rpcUrl = String(node.rpc_url || "").trim();
         const result = node.is_active && rpcUrl
-          ? results.get(`${rpcUrl}\u0000${expectedChainId}`)
+          ? results.get(`${rpcUrl}\u0000${chainKey(nodeExpectedChainIds)}`)
           : null;
         const nextStatus = result?.status || "disconnected";
         return node.status !== nextStatus;
@@ -212,7 +225,7 @@ function startNodeHealthMonitor({
       await Promise.all(updates.map(async (node) => {
         const rpcUrl = String(node.rpc_url || "").trim();
         const result = node.is_active && rpcUrl
-          ? results.get(`${rpcUrl}\u0000${expectedChainId}`)
+          ? results.get(`${rpcUrl}\u0000${chainKey(nodeExpectedChainIds)}`)
           : null;
         const nextStatus = result?.status || "disconnected";
         await pool.query(
@@ -225,7 +238,7 @@ function startNodeHealthMonitor({
           {
             nodeId: node.id,
             nodeName: node.name,
-            expectedChainId,
+            expectedChainIds: nodeExpectedChainIds,
             ...(result?.chainId ? { chainId: result.chainId } : {}),
             ...(result?.reason ? { reason: result.reason } : {}),
           },
@@ -234,7 +247,7 @@ function startNodeHealthMonitor({
       }));
 
       for (const endpoint of environmentEndpoints) {
-        const key = `${endpoint.rpcUrl}\u0000${endpoint.expectedChainId}`;
+        const key = `${endpoint.rpcUrl}\u0000${chainKey(endpoint.expectedChainId)}`;
         const result = results.get(key);
         const nextStatus = result?.status || "disconnected";
         const previousStatus = previousEnvironmentStatuses.get(endpoint.name);
@@ -267,7 +280,7 @@ function startNodeHealthMonitor({
   const timer = setInterval(() => { void checkAllNodes(); }, intervalMs);
   timer.unref?.();
   void checkAllNodes();
-  writeLog(logger, "info", { intervalMs, expectedChainId }, "RPC node health monitor started");
+  writeLog(logger, "info", { intervalMs, expectedChainIds: nodeExpectedChainIds }, "RPC node health monitor started");
 
   const stop = () => {
     clearInterval(timer);

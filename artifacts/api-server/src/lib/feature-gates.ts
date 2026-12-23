@@ -38,17 +38,42 @@ async function repairFeatureGateSchema() {
   await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS status BOOLEAN NOT NULL DEFAULT FALSE`);
   await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT NOW()`);
   await db.execute(sql`ALTER TABLE feature_gates ADD COLUMN IF NOT EXISTS updated_by VARCHAR(42)`);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS system_settings (
+      key VARCHAR(100) PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_by VARCHAR(42)
+    )
+  `);
+}
+
+// One-time migration: turn every gate on for existing deployments. Later admin
+// toggles are preserved because the marker row prevents this from running again.
+async function enableAllGatesOnce() {
+  const result = await db.execute(sql`
+    INSERT INTO system_settings (key, value, updated_at)
+    VALUES ('feature_gates_enabled_all_v1', 'true', NOW())
+    ON CONFLICT (key) DO NOTHING
+    RETURNING key
+  `);
+  if ((result.rowCount ?? 0) > 0) {
+    await db.execute(sql`UPDATE feature_gates SET status = TRUE, updated_at = NOW()`);
+  }
 }
 
 let schemaReady: Promise<void> | null = null;
 
 export async function ensureFeatureGates() {
-  schemaReady ??= repairFeatureGateSchema().catch((err) => {
+  schemaReady ??= (async () => {
+    await repairFeatureGateSchema();
+    await db.insert(featureGatesTable)
+      .values(DEFAULT_FEATURE_GATES.map((gate) => ({ ...gate, status: true })))
+      .onConflictDoNothing();
+    await enableAllGatesOnce();
+  })().catch((err) => {
     schemaReady = null;
     throw err;
   });
   await schemaReady;
-  await db.insert(featureGatesTable)
-    .values(DEFAULT_FEATURE_GATES.map((gate) => ({ ...gate, status: true })))
-    .onConflictDoNothing();
 }

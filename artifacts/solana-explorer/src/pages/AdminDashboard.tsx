@@ -512,7 +512,9 @@ function NodesTab() {
   const toggle = async (node: NetworkNode) => {
     try {
       await toggleNetworkNode(node.id, !node.isActive);
-      toast(node.isActive ? "Node disconnected" : "Node connected");
+      toast(node.isActive ? "Node disabled" : "Node enabled", {
+        description: node.isActive ? undefined : "Live health will confirm the connection within 5 seconds.",
+      });
       loadNodes();
     } catch (error) {
       toast.error("Could not change node connection", { description: error instanceof Error ? error.message : "Request failed" });
