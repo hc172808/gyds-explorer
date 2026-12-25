@@ -7,6 +7,8 @@
 #   sudo ./fix-nodes-connectivity.sh --url https://explorer.example.com
 #
 # What it does:
+#   0. Gives every database table to the API's database user (tables owned by
+#      "postgres" stop the API from loading features and saving node status).
 #   1. Enables every feature gate (admins can disable them later in the UI).
 #   2. Probes every node in Admin -> Nodes from this server and updates its
 #      connected/disconnected status in PostgreSQL.
@@ -75,6 +77,12 @@ echo "============================================================"
 echo " GYDS Explorer node / wallet / feature repair"
 echo " App dir: ${APP_DIR}"
 echo "============================================================"
+
+OWNERSHIP_SCRIPT="${APP_DIR}/scripts/fix-db-ownership.sh"
+if [ -f "${OWNERSHIP_SCRIPT}" ]; then
+  info "Making sure the API's database user owns every table..."
+  APP_DIR="${APP_DIR}" bash "${OWNERSHIP_SCRIPT}" || warn "Could not repair table ownership; run it manually: sudo bash ${OWNERSHIP_SCRIPT}"
+fi
 
 if ! (cd "${APP_DIR}" && node "${NODE_ARGS[@]}"); then
   err "Repair script reported an error. Fix the message above and rerun."
