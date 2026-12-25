@@ -376,6 +376,14 @@ fi
 # ============================================================
 # STEP 3b: Apply additive update-scheduler database schema
 # ============================================================
+# Tables created as the postgres superuser block the API's startup repair,
+# which hides every feature. Hand them to the API user before anything else.
+if [ -f "${APP_DIR}/scripts/fix-db-ownership.sh" ]; then
+  log "Making sure the API's database user owns every table..."
+  APP_DIR="${APP_DIR}" bash "${APP_DIR}/scripts/fix-db-ownership.sh" \
+    || warn "Could not repair database table ownership. Run: sudo bash ${APP_DIR}/scripts/fix-db-ownership.sh"
+fi
+
 log "Ensuring automatic update settings table exists..."
 DATABASE_MIGRATION="${APP_DIR}/scripts/sql/auto-update-settings.sql"
 [ -f "${DATABASE_MIGRATION}" ] || err "Missing database migration: ${DATABASE_MIGRATION}"
@@ -439,6 +447,9 @@ else
   systemctl start nginx || err "Nginx could not be started after the frontend build."
   log "Nginx started."
 fi
+
+# The API needs a moment after restart before its feature/node checks answer.
+sleep 3
 
 [ -x "${HEALTH_CHECK}" ] || err "Health checker is missing or not executable at ${HEALTH_CHECK}."
 log "Running service and port health check..."
