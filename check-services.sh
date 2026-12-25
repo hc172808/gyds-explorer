@@ -21,6 +21,7 @@ FAILURES=0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ENV="${SCRIPT_DIR}/.env"
 NODE_ENV="/etc/gyds/node.env"
+MAINNET_CHAIN_ID=198282
 
 pass() { echo -e "${GREEN}[PASS]${NC} $1"; }
 warn() { echo -e "${YELLOW}[SKIP]${NC} $1"; }
@@ -62,16 +63,23 @@ WEB_PORT="${WEB_PORT:-8080}"
 API_PORT="${API_PORT:-3001}"
 FEATURE_GATE_PORT="${FEATURE_GATE_PORT:-3002}"
 DB_PORT="${DB_PORT:-5432}"
+DB_HOST="${DB_HOST:-localhost}"
+DB_NAME="${DB_NAME:-gyds_explorer}"
+DB_USER="${DB_USER:-gyds_admin}"
 PGADMIN_PORT="${PGADMIN_PORT:-8008}"
 P2P_PORT="${P2P_PORT:-30303}"
 RPC_PORT="${RPC_PORT:-8545}"
 WS_PORT="${WS_PORT:-8546}"
 METRICS_PORT="${METRICS_PORT:-6060}"
+NODE_CHAIN_ID="${MAINNET_CHAIN_ID}"
 
 if [ -f "${APP_ENV}" ]; then
   API_PORT="$(configured_value "${APP_ENV}" API_PORT "${API_PORT}")"
   FEATURE_GATE_PORT="$(configured_value "${APP_ENV}" FEATURE_GATE_PORT "${FEATURE_GATE_PORT}")"
   DB_PORT="$(configured_value "${APP_ENV}" DB_PORT "${DB_PORT}")"
+  DB_HOST="$(configured_value "${APP_ENV}" DB_HOST "${DB_HOST}")"
+  DB_NAME="$(configured_value "${APP_ENV}" DB_NAME "${DB_NAME}")"
+  DB_USER="$(configured_value "${APP_ENV}" DB_USER "${DB_USER}")"
   PGADMIN_PORT="$(configured_value "${APP_ENV}" PGADMIN_PORT "${PGADMIN_PORT}")"
 fi
 
@@ -80,6 +88,7 @@ if [ -f "${NODE_ENV}" ]; then
   RPC_PORT="$(configured_value "${NODE_ENV}" RPC_PORT "${RPC_PORT}")"
   WS_PORT="$(configured_value "${NODE_ENV}" WS_PORT "${WS_PORT}")"
   METRICS_PORT="$(configured_value "${NODE_ENV}" METRICS_PORT "${METRICS_PORT}")"
+  NODE_CHAIN_ID="$(configured_value "${NODE_ENV}" CHAIN_ID "${NODE_CHAIN_ID}")"
 fi
 
 valid_port() {
@@ -104,8 +113,13 @@ done
 WEB_DEPLOYED=false
 [ -f "/etc/nginx/sites-enabled/gyds-explorer" ] && WEB_DEPLOYED=true
 [ -d "${SCRIPT_DIR}/dist" ] && WEB_DEPLOYED=true
+
+# The API now lives in artifacts/api-server; api/server.js is only on old installs.
 API_EXPECTED=false
 [ -f "${SCRIPT_DIR}/api/server.js" ] && API_EXPECTED=true
+[ -d "${SCRIPT_DIR}/artifacts/api-server" ] && [ -f "${APP_ENV}" ] && API_EXPECTED=true
+command -v pm2 >/dev/null 2>&1 && pm2 describe gyds-api >/dev/null 2>&1 && API_EXPECTED=true
+
 PGADMIN_EXPECTED=false
 [ -f "${APP_ENV}" ] && grep -q '^PGADMIN_URL=' "${APP_ENV}" && PGADMIN_EXPECTED=true
 
@@ -136,6 +150,69 @@ check_http() {
     pass "${label}: ${url} responded"
   else
     fail "${label}: ${url} did not respond"
+  fi
+}
+
+to_hex_chain_id() {
+  printf '0x%x' "$1" 2>/dev/null
+}
+
+# Prints the lowercase hex chain ID an RPC URL reports, or nothing.
+rpc_chain_id() {
+  curl -sS --max-time 8 -H 'Content-Type: application/json' \
+    --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' "$1" 2>/dev/null \
+    | sed -n 's/.*"result"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    | tr 'A-F' 'a-f'
+}
+
+# Visitors only see features listed here; if it fails, every page is hidden.
+check_feature_gates() {
+  local body
+  body="$(curl -sS --max-time 8 "http://127.0.0.1:${API_PORT}/api/feature-gates" 2>/dev/null || true)"
+  if printf '%s' "${body}" | grep -q '"enabledFeatureIds"'; then
+    pass "Feature list: /api/feature-gates responded"
+  else
+    fail "Feature list: /api/feature-gates failed (${body:-no response}). Visitors will not see any features. See: pm2 logs gyds-api"
+  fi
+}
+
+# The explorer shows node status through the API, not by calling the node directly.
+check_explorer_node_link() {
+  local expected got
+  expected="$(to_hex_chain_id "${MAINNET_CHAIN_ID}")"
+  got="$(rpc_chain_id "http://127.0.0.1:${API_PORT}/api/rpc?network=mainnet")"
+  if [ "${got}" = "${expected}" ]; then
+    pass "Explorer node link (mainnet): API reached a node on chain ${MAINNET_CHAIN_ID}"
+  elif [ -n "${got}" ]; then
+    fail "Explorer node link (mainnet): API reached a node on chain ${got}, expected ${expected} (${MAINNET_CHAIN_ID})"
+  else
+    fail "Explorer node link (mainnet): API could not reach a mainnet node, so the explorer shows it offline. Check GYDS_MAINNET_RPC_URL in .env and Admin -> Nodes"
+  fi
+}
+
+# Tables owned by another role (usually postgres) block the API's startup repair.
+check_db_ownership() {
+  case "${DB_HOST}" in
+    localhost|127.0.0.1|::1) ;;
+    *) warn "Database is on ${DB_HOST}; table ownership not checked"; return ;;
+  esac
+  if [ "${EUID}" -ne 0 ] || ! id postgres >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1; then
+    warn "Table ownership not checked (run with sudo on the database server)"
+    return
+  fi
+  local wrong
+  if ! wrong="$(cd /tmp && runuser -u postgres -- psql -X -Atq -d "${DB_NAME}" -v owner="${DB_USER}" 2>/dev/null <<'SQL'
+SELECT COALESCE(string_agg(tablename || ' (' || tableowner || ')', ', '), '')
+  FROM pg_tables WHERE schemaname = 'public' AND tableowner <> :'owner';
+SQL
+)"; then
+    warn "Could not read table owners in database ${DB_NAME}"
+    return
+  fi
+  if [ -z "${wrong}" ]; then
+    pass "Database tables are owned by ${DB_USER}"
+  else
+    fail "Tables not owned by ${DB_USER}: ${wrong}. Fix: sudo bash ${SCRIPT_DIR}/scripts/fix-db-ownership.sh && pm2 restart gyds-api"
   fi
 }
 
@@ -172,6 +249,9 @@ fi
 if [ "${API_EXPECTED}" = true ]; then
   check_tcp "PostgreSQL" "${DB_PORT}"
   check_http "API health" "http://127.0.0.1:${API_PORT}/api/health"
+  check_db_ownership
+  check_feature_gates
+  check_explorer_node_link
 fi
 
 if [ -f "${SCRIPT_DIR}/feature-gate-service/server.js" ]; then
@@ -196,12 +276,14 @@ if [ -f "${NODE_ENV}" ] || systemctl is-enabled --quiet gyds-node 2>/dev/null; t
       check_tcp "HTTP RPC" "${RPC_PORT}"
       check_tcp "WebSocket RPC" "${WS_PORT}"
       if listener "${RPC_PORT}"; then
-        if curl -sS --max-time 5 -H 'Content-Type: application/json' \
-          --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}' \
-          "http://127.0.0.1:${RPC_PORT}" | grep -q '"result"'; then
-          pass "HTTP RPC responded to eth_chainId"
-        else
+        EXPECTED_HEX="$(to_hex_chain_id "${NODE_CHAIN_ID}")"
+        NODE_HEX="$(rpc_chain_id "http://127.0.0.1:${RPC_PORT}")"
+        if [ -z "${NODE_HEX}" ]; then
           fail "HTTP RPC did not return a valid eth_chainId response"
+        elif [ "${NODE_HEX}" = "${EXPECTED_HEX}" ]; then
+          pass "HTTP RPC is on chain ${NODE_CHAIN_ID} (${NODE_HEX})"
+        else
+          fail "HTTP RPC is on chain ${NODE_HEX}, expected ${EXPECTED_HEX} (${NODE_CHAIN_ID}). The explorer will treat this node as offline"
         fi
       fi
       ;;
@@ -291,6 +373,7 @@ if [ "${FAILURES}" -gt 0 ]; then
   echo -e "${RED}${FAILURES} health check(s) failed.${NC}"
   echo "For a failed GYDS node, inspect: systemctl status gyds-node --no-pager -l"
   echo "                  and: journalctl -u gyds-node -n 100 --no-pager"
+  echo "For a failed API check, inspect: pm2 logs gyds-api --lines 50"
   exit 1
 fi
 
