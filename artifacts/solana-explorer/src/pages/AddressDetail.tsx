@@ -5,6 +5,7 @@ import { ArrowLeft, Wallet, FileCode2, Copy, Check } from "lucide-react";
 import { getBalance, getTransactionCount, getCode, hexToNumber } from "@/lib/rpc";
 import { weiToGyds } from "@/lib/coins";
 import { useState } from "react";
+import AddressActivity from "@/components/AddressActivity";
 
 const AddressDetail = () => {
   const { address } = useParams<{ address: string }>();
@@ -72,6 +73,8 @@ const AddressDetail = () => {
             </div>
           ))}
         </div>
+
+        {address && <AddressActivity address={address} />}
 
         {isContract && (
           <div className="bg-card border border-border rounded-xl overflow-hidden">

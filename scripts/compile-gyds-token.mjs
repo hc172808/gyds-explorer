@@ -30,7 +30,10 @@ const input = {
   sources: { "GYDSToken.sol": { content: source } },
   settings: {
     optimizer: { enabled: true, runs: 200 },
-    evmVersion: "shanghai",
+    // The chain is Clique proof-of-authority, which has no Shanghai upgrade:
+    // anything newer than "london" emits an instruction the nodes reject.
+    evmVersion: "london",
+    metadata: { bytecodeHash: "none" },
     outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
   },
 };
@@ -45,7 +48,8 @@ await writeFile(artifactPath, `${JSON.stringify({
   contractName: "GYDSToken",
   compilerVersion: solc.version(),
   openZeppelinVersion: "5.4.0",
+  evmVersion: "london",
   abi: contract.abi,
   bytecode: `0x${contract.evm.bytecode.object}`,
-}, null, 2)}\n`);
+})}\n`);
 console.log(`Wrote ${path.relative(root, artifactPath)} using ${solc.version()}`);

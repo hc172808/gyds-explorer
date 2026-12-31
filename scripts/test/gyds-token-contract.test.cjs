@@ -6,8 +6,11 @@ const artifact = require("../../artifacts/solana-explorer/src/lib/gyds-token-art
 
 const providers = [];
 
+// Run on the same upgrade level as the live chain, so a newer build fails here.
+const CHAIN = { chainId: 198282, hardfork: "london" };
+
 async function deploy({ initial = 5n, cap = 10n, mintable = true } = {}) {
-  const eip1193 = ganache.provider({ logging: { quiet: true }, chain: { chainId: 198282, hardfork: "shanghai" } });
+  const eip1193 = ganache.provider({ logging: { quiet: true }, chain: CHAIN });
   const provider = new BrowserProvider(eip1193);
   providers.push(eip1193);
   const owner = await provider.getSigner(0);
@@ -69,7 +72,7 @@ test("minting disabled at deployment remains disabled on chain", async () => {
 });
 
 test("constructor rejects an initial supply above the cap", async () => {
-  const eip1193 = ganache.provider({ logging: { quiet: true }, chain: { chainId: 198282, hardfork: "shanghai" } });
+  const eip1193 = ganache.provider({ logging: { quiet: true }, chain: CHAIN });
   const provider = new BrowserProvider(eip1193);
   providers.push(eip1193);
   const owner = await provider.getSigner(0);

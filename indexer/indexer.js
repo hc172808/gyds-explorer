@@ -371,13 +371,14 @@ async function indexBlock(blockNumber) {
   const txs = Array.isArray(block.transactions) ? block.transactions : [];
   const num = hexToNumber(block.number);
   await withTransaction(pool, async (client) => {
+    // The block row must exist first: transactions.block_number references it.
+    await upsertBlock(block, client);
     for (const tx of txs) {
       if (typeof tx === "string") continue; // hash-only mode
       await upsertTransaction(tx, num, client);
       await upsertAddress(tx.from, client);
       if (tx.to) await upsertAddress(tx.to, client);
     }
-    await upsertBlock(block, client);
   });
 }
 

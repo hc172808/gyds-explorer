@@ -5,6 +5,16 @@ import { db } from "@workspace/db";
 const router = Router();
 const INDEXED_CHAIN_ID = 198282;
 const ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
+const ACTIVITY_LIMIT = 50;
+
+type ActivityRow = {
+  hash: string;
+  block_number: string | number;
+  from_address: string;
+  to_address: string | null;
+  value: string | null;
+  token_address?: string;
+};
 
 router.get("/token-transfers", async (req, res) => {
   const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
@@ -76,6 +86,58 @@ router.get("/token-transfers", async (req, res) => {
   } catch (error) {
     req.log?.error({ err: error }, "Failed to load indexed token transfers");
     res.status(503).json({ error: "Token transfer index is not available yet." });
+  }
+});
+
+// Native coin transactions and token transfers for one wallet, newest first.
+router.get("/address-activity", async (req, res) => {
+  const address = typeof req.query.address === "string" ? req.query.address.trim().toLowerCase() : "";
+  if (!ADDRESS_PATTERN.test(address)) {
+    res.status(400).json({ error: "A valid address is required." });
+    return;
+  }
+
+  try {
+    const [nativeRows, tokenRows, headRows] = await Promise.all([
+      db.execute(sql`
+        SELECT hash, block_number, from_address, to_address, value FROM transactions
+        WHERE from_address = ${address} OR to_address = ${address}
+        ORDER BY block_number DESC, transaction_index DESC
+        LIMIT ${ACTIVITY_LIMIT}
+      `),
+      db.execute(sql`
+        SELECT transaction_hash AS hash, block_number, from_address, to_address, amount AS value, token_address
+        FROM token_transfers
+        WHERE chain_id = ${INDEXED_CHAIN_ID} AND (from_address = ${address} OR to_address = ${address})
+        ORDER BY block_number DESC, log_index DESC
+        LIMIT ${ACTIVITY_LIMIT}
+      `),
+      db.execute(sql`SELECT MAX(number) AS head FROM blocks`),
+    ]);
+    const tokens = tokenRows.rows as ActivityRow[];
+    const tokenHashes = new Set(tokens.map((row) => row.hash.toLowerCase()));
+    // A token send is also a 0 GYDS transaction: list it once, as the token.
+    const native = (nativeRows.rows as ActivityRow[]).filter(
+      (row) => row.value !== "0" || !tokenHashes.has(row.hash.toLowerCase()),
+    );
+    const head = (headRows.rows[0] as { head?: string | number | null } | undefined)?.head;
+    res.json({
+      indexedThrough: Number(head ?? 0),
+      items: [...tokens, ...native]
+        .sort((a, b) => Number(b.block_number) - Number(a.block_number))
+        .slice(0, ACTIVITY_LIMIT)
+        .map((row) => ({
+          hash: row.hash,
+          block: Number(row.block_number),
+          from: row.from_address,
+          to: row.to_address,
+          amount: String(row.value ?? "0"),
+          token: row.token_address ?? null,
+        })),
+    });
+  } catch (error) {
+    req.log?.error({ err: error }, "Failed to load address activity");
+    res.status(503).json({ error: "Activity index is not available yet." });
   }
 });
 
