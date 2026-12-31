@@ -20,7 +20,7 @@ Checked against this repository on 2026-12-31. These steps were written from the
                                                     |  https://yourdomain.com/api/rpc
                                               Wallets and visitors
 
- Server 3 (optional): BOOST node, a backup for Server 2
+ Server 3 and up (optional): BOOST, FULL or VALIDATOR nodes
 ```
 
 ## 2. How it all connects (and what JSON-RPC is)
@@ -50,20 +50,24 @@ No website or database has to tell them. The total supply is 3,000,000,000 GYDS.
 
 ## 4. Node types
 
-| Type | Use it for |
-|---|---|
-| main | Makes blocks. Have exactly one. Keep its RPC private |
-| rpc | Answers the website and wallets. Recommended |
-| boost | A backup RPC node. It is **not** a hub |
-| full | Optional extra copy of the chain |
-| validator | Makes blocks after the MAIN node approves it |
-| lite | **Do not use.** Light mode does not work in the Geth version used here (1.13.15) |
+| Type | What it is for | How many | Do you need it? |
+|---|---|---|---|
+| main | Makes blocks. Keep its RPC private | Exactly 1 | Yes |
+| rpc | Answers the website and wallets | 1 or more | Yes |
+| boost | A backup RPC node. It is **not** a hub | 0 or more | Optional |
+| full | An extra private copy of the chain | 0 or more | Optional |
+| validator | Also makes blocks, after the MAIN node approves it | 0, or add 2 (see 5E) | Optional |
+| lite | **Does not work** in the Geth version used here (1.13.15) | 0 | No |
 
-Every node is given the **MAIN node's enode address** (its network address card). Nodes do **not** need to connect to the boost node, and the boost node is not a middle step to the main node.
+Every other node is given the **MAIN node's enode address** (its network address card). Nodes do **not** need to connect to the boost node, and the boost node is not a middle step to the main node.
 
-## 5. Setup
+## 5. Setup, one node type at a time
 
-### On every server
+Set them up in this order: **5A MAIN**, then **5B RPC**, then any optional ones.
+
+Put **one node on each server**. The script stops if the server already has blockchain data.
+
+### Do this first on every new server
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git curl ca-certificates
@@ -72,7 +76,23 @@ cd /var/www/gyds-explorer
 sudo chmod +x deploy.sh node-setup.sh update.sh check-services.sh
 ```
 
-### Server 1: MAIN node
+If the folder already exists, just run `cd /var/www/gyds-explorer`.
+
+The setup script turns on a firewall and allows the normal SSH port (22). If you log in on a different port, allow it first (`sudo ufw allow YOUR_PORT/tcp`) or you can be locked out.
+
+### Questions the script may ask
+
+| Question | What to do |
+|---|---|
+| Friendly name for this node | Press Enter, or type a name |
+| P2P firewall scope | Press Enter (public) |
+| MAIN node IP address | Server 1's IP |
+| MAIN node enode URL | The text from `sudo gyds-enode` on Server 1 |
+| Path to genesis.json | Only if you skipped the copy step: the file's location |
+
+If you run `sudo ./node-setup.sh` with no `NODE_TYPE`, it shows a menu: 1 main, 2 full, 3 lite, 4 rpc, 5 boost, 6 validator.
+
+### 5A. MAIN node (Server 1)
 
 Replace `0xYOUR_WALLET_ADDRESS` with your own wallet address.
 
@@ -81,47 +101,136 @@ sudo NODE_TYPE=main ADMIN_WALLET=0xYOUR_WALLET_ADDRESS ./node-setup.sh
 sudo gyds-enode
 ```
 
-Copy the `enode://...` text that is shown. **Then do section 6 right away.** Back up `/var/lib/gyds/keystore` and `/etc/gyds` somewhere offline.
+- It also asks for a label for the admin wallet. Press Enter.
+- A warning that it could not reach the explorer API is normal here, because the website is on Server 2.
+- Copy the `enode://...` text. Every other node needs it.
+- **Do section 6 now**, before connecting other servers.
+- Back up `/var/lib/gyds/keystore` and `/etc/gyds` somewhere offline.
 
-### Server 2: website, API and RPC node
+### 5B. RPC node with website and API (Server 2)
+
+Install the website first. Use the same founder wallet address, and answer **N** when it asks to set up a node.
 
 ```bash
 sudo ./deploy.sh yourdomain.com
 ```
 
-Use the same founder wallet address. Answer **N** when it asks to set up a node. Then:
+Copy the genesis file from Server 1:
 
 ```bash
 sudo mkdir -p /etc/gyds
 sudo scp root@SERVER1_IP:/etc/gyds/genesis.json /etc/gyds/genesis.json
+```
+
+Install the node:
+
+```bash
 sudo NODE_TYPE=rpc PUBLIC_RPC=no MAIN_NODE_IP=SERVER1_IP \
   MAIN_NODE_ENODE='enode://PASTE_FROM_SERVER_1' ./node-setup.sh
 ```
 
-### Server 3 (optional): BOOST backup
+Check it (see "Check any new node" below). Then open `https://yourdomain.com/admin`, go to **Nodes**, and add `http://127.0.0.1:8545` with type **rpc**. This makes the website use your own node first.
+
+**If `scp` as root is refused:** on Server 1 run `sudo cp /etc/gyds/genesis.json /tmp/genesis.json && sudo chmod 644 /tmp/genesis.json`. Then on the new server run:
+
+```bash
+scp YOUR_USER@SERVER1_IP:/tmp/genesis.json /tmp/genesis.json
+sudo mkdir -p /etc/gyds
+sudo cp /tmp/genesis.json /etc/gyds/genesis.json
+```
+
+The genesis file is not secret. This works for every node type below too.
+
+### 5C. FULL node (optional)
+
+A private extra copy of the chain. The website and wallets do not use it.
+
+Do "Do this first on every new server", then:
+
+```bash
+sudo mkdir -p /etc/gyds
+sudo scp root@SERVER1_IP:/etc/gyds/genesis.json /etc/gyds/genesis.json
+sudo NODE_TYPE=full MAIN_NODE_IP=SERVER1_IP \
+  MAIN_NODE_ENODE='enode://PASTE_FROM_SERVER_1' ./node-setup.sh
+```
+
+Nothing else to do. Its RPC stays private on that server.
+
+### 5D. BOOST node (optional backup for Server 2)
+
+Do "Do this first on every new server", then:
 
 ```bash
 sudo mkdir -p /etc/gyds
 sudo scp root@SERVER1_IP:/etc/gyds/genesis.json /etc/gyds/genesis.json
 sudo NODE_TYPE=boost MAIN_NODE_IP=SERVER1_IP \
   MAIN_NODE_ENODE='enode://PASTE_FROM_SERVER_1' ./node-setup.sh
+```
+
+A boost node is open to the whole internet by default. Allow only Server 2 to ask it questions:
+
+```bash
 sudo ufw delete allow 8545/tcp
 sudo ufw delete allow 8546/tcp
 sudo ufw allow from SERVER2_IP to any port 8545 proto tcp
 ```
 
-Then in **Admin > Nodes** add `http://SERVER3_IP:8545` with type **boost**.
+Wait until it has caught up. Then in **Admin > Nodes** add `http://BOOST_SERVER_IP:8545` with type **boost**. If one node stops answering, the website tries another.
 
-### Check that the nodes are connected
+### 5E. VALIDATOR nodes (optional)
+
+**Read this before you start.** Your MAIN node is block maker number 1. If you approve only one validator you have 2, and if either one stops, **the whole chain stops**. So prepare **two** validator servers and add both.
+
+On each of the two new servers, do "Do this first on every new server", then:
 
 ```bash
+sudo mkdir -p /etc/gyds
+sudo scp root@SERVER1_IP:/etc/gyds/genesis.json /etc/gyds/genesis.json
+sudo NODE_TYPE=validator MAIN_NODE_IP=SERVER1_IP \
+  MAIN_NODE_ENODE='enode://PASTE_FROM_SERVER_1' ./node-setup.sh
+```
+
+- When asked for a validator address, press Enter to create one.
+- Choose a password. Nothing shows while you type. Save it somewhere safe.
+- Write down the `0x...` validator address shown at the end. Call them A and B.
+- Back up `/var/lib/gyds/keystore`.
+
+Wait until **both** have caught up with the MAIN node. Then approve them:
+
+1. On **Server 1**, run `sudo gyds-console` and type `clique.propose("ADDRESS_A", true)`
+2. Wait a few blocks. `clique.getSigners()` should now list A.
+3. In the same Server 1 console, type `clique.propose("ADDRESS_B", true)`
+4. On **validator A**, run `sudo gyds-console` and type `clique.propose("ADDRESS_B", true)`
+5. Wait a few blocks. `clique.getSigners()` should list 3 addresses.
+
+Do steps 1 to 5 in one sitting, and keep all three servers running. Never put a validator on the website server.
+
+### 5F. LITE node: do not use
+
+The script still offers it, but light mode does not work in this Geth version. Use an **RPC** node (5B) instead.
+
+### Check any new node
+
+```bash
+sudo gyds-status
 sudo gyds-peers
 sudo gyds-console
 ```
 
-Inside the console, `eth.syncing` should become `false` and `eth.blockNumber` should match the MAIN node.
+Inside the console, type `eth.blockNumber` and compare it with the MAIN node. They should be almost the same. `eth.syncing` should be `false`. Type `exit` to leave.
 
-If there are no peers, check that port 30303 is open on both servers. You can also type `admin.addPeer("enode://...")` in the console. That lasts only until the node restarts. (`gyds-add-bootnode` writes `static-nodes.json`, which this Geth version ignores.)
+If there are no peers, open port 30303 (TCP and UDP) in your hosting firewall on both servers. You can also type `admin.addPeer("enode://...")` in the console. That lasts only until the node restarts. (`gyds-add-bootnode` writes `static-nodes.json`, which this Geth version ignores.)
+
+### Everyday commands (on any node server)
+
+| Command | What it does |
+|---|---|
+| `sudo gyds-status` | Is it running? |
+| `sudo gyds-logs` | Watch what it is doing (Ctrl+C to stop watching) |
+| `sudo gyds-restart` | Restart it |
+| `sudo gyds-stop` / `sudo gyds-start` | Stop or start it |
+| `sudo gyds-peers` | How many nodes it is connected to |
+| `sudo gyds-enode` | Show this node's address card |
 
 ## 6. Protect the MAIN node (required)
 
@@ -140,13 +249,13 @@ curl -s -X POST http://127.0.0.1:8545 -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","method":"rpc_modules","params":[],"id":1}'
 ```
 
-You can still use the signing controls from `sudo gyds-console`. **Repeat this step every time you run `node-setup.sh` again on the MAIN node.**
+You can still use the signing controls from `sudo gyds-console`. **Repeat this step if you ever rebuild the MAIN node.**
 
 ## 7. Founder and admin
 
 - The **founder wallet** controls the website admin pages at `https://yourdomain.com/admin` (open it in a normal browser tab). Set it before you share the website address.
 - The **MAIN node's signing account** controls the blockchain itself.
-- To approve a validator, in the MAIN console: `clique.propose("VALIDATOR_ADDRESS", true)`, then check with `clique.getSigners()`.
+- To add more block makers, follow 5E.
 - Run 1 or 3 block makers. Never exactly 2, because if one stops, the chain stops.
 
 ## 8. Wallet settings for your users
