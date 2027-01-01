@@ -4,11 +4,10 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useNetwork } from "@/contexts/NetworkContext";
-import { getNativeCoinForNetwork } from "@/lib/coins";
+import { formatUnitsRaw, getNativeCoinForNetwork } from "@/lib/coins";
 import { useQuery } from "@tanstack/react-query";
-import { fetchWalletRpcSettings } from "@/lib/networkApi";
+import { API_BASE, fetchCoinSettings, fetchWalletRpcSettings } from "@/lib/networkApi";
 import {
-  GYD_TOKEN,
   GYDS_NETWORK,
   addGydsNetwork,
   addGydToken,
@@ -16,7 +15,9 @@ import {
   createWalletNetworkConfig,
   getRpcUrls,
   getWalletError,
-  isGydConfigured,
+  resolveGydAsset,
+  verifyGydAsset,
+  getEthereumProvider,
 } from "@/lib/wallet";
 
 type RpcCheck = {
@@ -30,6 +31,11 @@ const WalletOnboarding = () => {
   const [busy, setBusy] = useState<"network" | "token" | null>(null);
   const [networkAddedKey, setNetworkAddedKey] = useState<string | null>(null);
   const [tokenAdded, setTokenAdded] = useState(false);
+  const coinSettings = useQuery({ queryKey: ["coin-settings", networkType, network.chainId], queryFn: fetchCoinSettings, enabled: networkType === "mainnet", retry: false });
+  const gydAsset = coinSettings.data ? resolveGydAsset(networkType, coinSettings.data) : null;
+  const verifiedGyd = useQuery({ queryKey: ["verified-wallet-gyd", networkType, gydAsset?.address, ...network.rpcEndpoints], queryFn: () => verifyGydAsset(gydAsset!), enabled: Boolean(gydAsset), retry: false });
+  const tokenReady = Boolean(verifiedGyd.data) && networkType === "mainnet";
+  const walletDetected = Boolean(getEthereumProvider());
   const [detectedChainId, setDetectedChainId] = useState<bigint | null>(null);
   const [rpcCheck, setRpcCheck] = useState<RpcCheck>({ key: "", status: "checking" });
 
@@ -56,6 +62,10 @@ const WalletOnboarding = () => {
     () => createWalletNetworkConfig(networkType, chainId ?? BigInt(GYDS_NETWORK.chainId)),
     [chainId, networkType],
   );
+
+  useEffect(() => {
+    setTokenAdded(false);
+  }, [networkType, gydAsset?.address]);
 
   useEffect(() => {
     setDetectedChainId(null);
@@ -130,7 +140,8 @@ const WalletOnboarding = () => {
   const handleToken = async () => {
     setBusy("token");
     try {
-      await addGydToken();
+      if (!gydAsset || !tokenReady) throw new Error("GYD must be verified on Mainnet before importing it.");
+      await addGydToken(undefined, gydAsset);
       setTokenAdded(true);
       toast.success("GYD added to your wallet");
     } catch (error) {
@@ -138,6 +149,20 @@ const WalletOnboarding = () => {
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleCombined = async () => {
+    setBusy("network");
+    try {
+      if (!gydAsset || !tokenReady) throw new Error("A verified Mainnet GYD contract is required.");
+      await addGydsNetwork(rpcUrls, walletNetwork);
+      setNetworkAddedKey(rpcCheckKey);
+      setBusy("token");
+      await addGydToken(undefined, gydAsset);
+      setTokenAdded(true);
+      toast.success("Network and GYD token added");
+    } catch (error) { toast.error(getWalletError(error)); }
+    finally { setBusy(null); }
   };
 
   return (
@@ -155,6 +180,7 @@ const WalletOnboarding = () => {
           will always ask you to approve each metadata request.
         </p>
         <p className="mt-2 text-sm text-muted-foreground">Network setup uses the public RPC URLs saved by your administrator.</p>
+        {!walletDetected && <p role="status" className="mt-3 text-sm text-muted-foreground">No browser wallet detected. Open this site in your wallet’s in-app browser, or use Manual setup below. No funds are sent.</p>}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
@@ -163,7 +189,7 @@ const WalletOnboarding = () => {
             <div>
               <p className="text-xs text-primary font-mono mb-2">STEP 01</p>
               <h2 className="text-xl font-semibold">Add the network</h2>
-              <p className="text-sm text-muted-foreground mt-1">Native coin: GYDS</p>
+              <p className="text-sm text-muted-foreground mt-1">Native coin: {nativeCoin.symbol}</p>
             </div>
             <img src="/assets/gyds-logo.png" alt="" className="h-11 w-11 rounded-xl" />
           </div>
@@ -211,23 +237,30 @@ const WalletOnboarding = () => {
             </div>
             <img src="/assets/gyd-logo.png" alt="" className="h-11 w-11 rounded-xl" />
           </div>
-          <Button onClick={handleToken} disabled={busy !== null || !isGydConfigured()} variant="outline" className="w-full gap-2">
+          <Button onClick={handleToken} disabled={busy !== null || !tokenReady} variant="outline" className="w-full gap-2">
             {tokenAdded ? <CheckCircle2 className="h-4 w-4" /> : <KeyRound className="h-4 w-4" />}
             {busy === "token" ? "Waiting for wallet…" : tokenAdded ? "Token added" : "Add GYD token"}
           </Button>
-          {!isGydConfigured() && (
+          {!tokenReady && (
             <p className="mt-3 text-xs text-amber-300 flex gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              The verified GYD contract address will enable this button after deployment.
+              {networkType !== "mainnet" ? "GYD is available only on Mainnet. Testnet uses the separate TGYD token." : verifiedGyd.error?.message || coinSettings.error?.message || (gydAsset ? "Verifying GYD contract metadata…" : "The verified GYD contract address will enable this button after deployment.")}
             </p>
           )}
-          {isGydConfigured() && (
-            <button onClick={() => copy(GYD_TOKEN.address, "GYD contract address")} className="mt-3 text-xs text-primary hover:underline font-mono truncate max-w-full">
-              {GYD_TOKEN.address}
-            </button>
+          {tokenReady && gydAsset && verifiedGyd.data && (
+            <div className="mt-3 space-y-2 text-xs">
+              <button onClick={() => copy(gydAsset.address, "GYD contract address")} className="text-primary hover:underline font-mono break-all">{gydAsset.address}</button>
+              <p>Symbol: GYD · Decimals: 6 · Chain: 198282</p>
+              <p>Total supply: {formatUnitsRaw(verifiedGyd.data.totalSupply, 6)}</p>
+              <Link to={`/tokens/${gydAsset.address}`} className="text-primary hover:underline">View verified GYD details</Link>
+              <Button variant="ghost" size="sm" onClick={() => copy(`Contract: ${gydAsset.address}\nSymbol: GYD\nDecimals: 6\nChain ID: 198282`, "GYD import details")}>Copy GYD import details</Button>
+            </div>
           )}
+          <p className="mt-3 text-xs text-muted-foreground">Network setup includes native GYDS automatically, not GYD. A token contract address is not your wallet address; do not send funds to it.</p>
         </section>
       </div>
+
+      {networkType === "mainnet" && <Button className="mt-5" onClick={handleCombined} disabled={busy !== null || !tokenReady || activeRpcCheck.status !== "ready"}>Add network, then GYD</Button>}
 
       <section className="mt-5 bg-card border border-border rounded-2xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -254,6 +287,7 @@ const WalletOnboarding = () => {
       </section>
 
       <div className="mt-6 flex flex-wrap gap-4 text-sm text-muted-foreground">
+        <a href={`${API_BASE}/coin-settings/wallet-metadata?network=${networkType === "testnet" ? "testnet" : "mainnet"}`} target="_blank" rel="noreferrer" className="hover:text-foreground hover:underline">Public wallet metadata (JSON)</a>
         <Link to="/terms" className="hover:text-foreground hover:underline">Read terms</Link>
         <Link to="/admin" className="hover:text-foreground hover:underline">Admin network settings</Link>
         <a href={walletNetwork.blockExplorerUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-foreground hover:underline">

@@ -17,3 +17,8 @@
 - [x] Add uploaded master requirements to todo.md in ordered stages and record confirmed six-decimal GYD.
 - [ ] Complete and test isolated token and reserve-arithmetic foundations locally; do not enable issuance or deploy Mainnet.
 - [!] Complete subsequent registry/vault/oracle/controller/indexer/dashboard rollout after verified collateral/feed and governance configuration are available; full steps remain in todo.md.
+
+# Sections 18–19C — wallet release
+- [ ] Verify saved GYD metadata before registration/import and keep wallet onboarding network-safe.
+- [ ] Publish runtime public wallet metadata and prepare registry submission guidance.
+- [ ] Exercise wallet flows and update sections 18–19C with verified results and external blockers.

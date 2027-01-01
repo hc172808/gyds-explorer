@@ -3,6 +3,9 @@ import { getEthereumProvider } from "./ethereumProvider";
 import { getNativeCoinForNetwork } from "./coins";
 import type { EthereumProvider } from "./ethereumProvider";
 import type { NetworkType } from "./networkConfig";
+import { fetchTokenDetails, type RpcReader } from "./tokenDetails";
+import type { CoinSetting } from "./networkApi";
+import { isAddress, ZeroAddress } from "ethers";
 
 export { getEthereumProvider, getEthereumProviderForAccount } from "./ethereumProvider";
 export type { EthereumProvider } from "./ethereumProvider";
@@ -384,17 +387,34 @@ export async function addTokenToWallet(
   if (accepted !== true) throw new Error("The wallet did not confirm the token import.");
 }
 
-export async function addGydToken(provider = getEthereumProvider()) {
-  if (!/^0x[a-fA-F0-9]{40}$/.test(GYD_TOKEN.address)) {
+/** Saved public settings take precedence; never import Mainnet GYD on Testnet. */
+export function resolveGydAsset(networkType: NetworkType, settings: CoinSetting[], fallback = GYD_TOKEN): WalletTokenAsset | null {
+  if (networkType !== "mainnet") return null;
+  const saved = settings.find(coin => coin.symbol.toUpperCase() === "GYD");
+  const address = saved?.contractAddress ?? fallback.address;
+  if (!isAddress(address) || address.toLowerCase() === ZeroAddress) return null;
+  return { address, symbol: "GYD", decimals: 6, image: saved?.logoUrl || fallback.image };
+}
+
+export async function verifyGydAsset(asset: WalletTokenAsset, read?: RpcReader) {
+  const token = await fetchTokenDetails(asset.address, 198282, read);
+  if (token.name !== "GYD" || token.symbol !== "GYD" || token.decimals !== 6) {
+    throw new Error("The contract does not match the approved GYD name, symbol and 6 decimals.");
+  }
+  return token;
+}
+
+export async function addGydToken(provider = getEthereumProvider(), asset: WalletTokenAsset = GYD_TOKEN, read?: RpcReader) {
+  if (!isAddress(asset.address) || asset.address.toLowerCase() === ZeroAddress) {
     throw new Error("The official GYD contract address has not been configured yet.");
   }
-
-  await addTokenToWallet({
-    address: GYD_TOKEN.address,
-    symbol: GYD_TOKEN.symbol,
-    decimals: GYD_TOKEN.decimals,
-    image: GYD_TOKEN.image,
-  }, provider);
+  if (!provider) throw new Error("No compatible wallet was detected. Use the manual setup details below.");
+  const chain = await provider.request({ method: "eth_chainId" });
+  if (typeof chain !== "string" || !/^0x[0-9a-f]+$/i.test(chain) || BigInt(chain) !== 198282n) {
+    throw new Error("Switch your wallet to GYDSChain Mainnet (198282) before adding GYD.");
+  }
+  await verifyGydAsset(asset, read);
+  await addTokenToWallet({ ...asset, symbol: "GYD", decimals: 6 }, provider);
 }
 
 export function getWalletError(error: unknown): string {

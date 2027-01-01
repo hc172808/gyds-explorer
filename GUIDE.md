@@ -268,7 +268,10 @@ You can still use the signing controls from `sudo gyds-console`. **Repeat this s
 | Symbol | GYDS |
 | Block explorer | `https://yourdomain.com` |
 
-Use HTTPS. If an old GYDS network is already saved in the wallet, remove it first.
+Use the public HTTPS RPC saved in Admin → Node Settings → Wallet RPC URLs.
+Open `/wallet/setup` for the current copyable details. The app switches to an
+existing wallet network first. If its RPC is outdated, edit the saved network's
+RPC in your wallet; do not repeatedly import duplicate networks.
 
 ## 9. Why the coin logos do not show
 
@@ -278,16 +281,37 @@ Wallets do not take a new network's main coin logo just because your website off
 
 ### GYD (the token)
 
-The GYD logo can only be offered to a wallet after a token contract exists. `VITE_GYD_TOKEN_ADDRESS` is empty by default.
+The GYD logo can only be offered after a real Mainnet token exists. Do not deploy
+the generic owner-mintable template as the collateral-backed GYD protocol.
+Protocol deployment remains blocked until the controller, collateral, pricing,
+governance and independent review requirements are complete and you approve it.
 
-1. Open Remix (remix.ethereum.org) and add `token-contract.sol`.
-2. Compile with EVM version **london**.
-3. Deploy with MetaMask on network 198282 using: name `GYD`, symbol `GYD`, decimals `6`, initial supply `0`, max supply (your choice, it cannot be changed later), mintable `true`.
-4. Put the contract address in `VITE_GYD_TOKEN_ADDRESS` in `/var/www/gyds-explorer/.env`.
-5. Run `sudo ./update.sh`.
-6. Each user presses the "add to wallet" button once on each device.
+For an already approved deployment:
 
-This is a simple token that the owner mints. It is not the collateral-backed GYD in `contracts/gyd`.
+1. Use the contract address from the successful deployment receipt, not a wallet
+   address or a pending transaction. Retain the transaction hash and chain ID.
+2. Sign in as an authorized administrator, open Coins and save the GYD contract
+   address. The server checks Mainnet `198282`, deployed bytecode, name `GYD`,
+   symbol `GYD`, six decimals and readable total supply before saving it.
+3. Open `/tokens/gyd` to see the saved contract and verified on-chain details.
+4. Open `/wallet/setup`. Add the network, then use **Add GYD token**. The combined
+   **Add network, then GYD** action asks for both approvals in order. Neither
+   action sends funds or mints tokens.
+5. If token import is unsupported, use **Copy GYD import details** in your
+   wallet's manual token-import screen. Switch to Mainnet first.
+
+The saved public address takes precedence over `VITE_GYD_TOKEN_ADDRESS`; changing
+Coins does not require rebuilding the explorer. Metadata verification does not
+prove collateral backing, a $1 trading price, audit completion or redeemability.
+Never send funds to the token contract as though it were your wallet.
+
+Public machine-readable metadata: `/api/coin-settings/wallet-metadata?network=mainnet`
+and `?network=testnet`. These documents use saved public RPC settings, omit
+private nodes and include GYD only after metadata validation. Testnet never
+includes Mainnet GYD. Registry publication is separate from wallet import.
+
+See [Wallet release and registry guide](docs/WALLET_RELEASE.md) for the support
+matrix, troubleshooting and submission packet checklist.
 
 Note: the GYD logo artwork spells "CURRRENCY" with three Rs. Fix the image before you promote it.
 

@@ -39,7 +39,6 @@ export default function TokenDetail() {
       : null;
   const configuredTokenAddress = catalogSymbol === "gyd" ? GYD_TOKEN.address : catalogSymbol === "tgyd" ? TGYD_TOKEN.address : "";
   const catalogLogo = catalogSymbol === "gyd" ? GYD_TOKEN.image : catalogSymbol === "tgyd" ? TGYD_TOKEN.image : null;
-  const tokenAddress = isAddress(contractAddress) ? contractAddress : isAddress(configuredTokenAddress) ? configuredTokenAddress : "";
   const valid = native || Boolean(catalogAsset) || isAddress(contractAddress);
   const coin = getNativeCoinForNetwork(networkType);
   const identity = [networkType, network.chainId, ...network.rpcEndpoints];
@@ -48,6 +47,9 @@ export default function TokenDetail() {
   const [amount, setAmount] = useState("");
   const [confirmedHash, setConfirmedHash] = useState("");
   const settings = useQuery({ queryKey: ["coin-settings", networkType, network.chainId], queryFn: fetchCoinSettings, enabled: networkType === "mainnet" });
+  const savedAddress = settings.data?.find(c => c.symbol.toLowerCase() === catalogSymbol)?.contractAddress;
+  const catalogAddress = savedAddress || configuredTokenAddress;
+  const tokenAddress = isAddress(contractAddress) ? contractAddress : isAddress(catalogAddress) ? catalogAddress : "";
   const details = useQuery({ queryKey: ["token-details", tokenAddress, ...identity], queryFn: () => fetchTokenDetails(tokenAddress, network.chainId), enabled: valid && !native && Boolean(tokenAddress), retry: false });
   const holding = useQuery({ queryKey: ["token-holding", tokenAddress, wallet, ...identity], queryFn: async () => { if (!native) return fetchTokenHolding(tokenAddress, wallet, network.chainId); await validateTokenChain(network.chainId); return BigInt(String(await rpcCall("eth_getBalance", [wallet, "latest"]))); }, enabled: Boolean(wallet) && valid && (native || Boolean(details.data)), retry: false });
   const page = Math.max(1, Number.parseInt(params.get("page") || "1", 10) || 1);

@@ -1,8 +1,10 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { db } from "@workspace/db";
-import { coinSettingsTable } from "@workspace/db/schema";
+import { coinSettingsTable, systemSettingsTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { requireAdmin, type AdminRequest } from "../middlewares/requireAdmin";
+import { defaultWalletRpcUrls, validateWalletRpcUrls } from "./system-settings";
+import { verifyPublishedGyd } from "../lib/wallet-token";
 
 const router = Router();
 const SYMBOL_PATTERN = /^[A-Za-z0-9]{1,20}$/;
@@ -11,6 +13,40 @@ const DEFAULT_COIN_SETTINGS = [
   { symbol: "GYDS", name: "GYDSChain", decimals: 18, contractAddress: null, logoUrl: "/assets/gyds-logo.png", description: "Native coin of the GYDS network." },
   { symbol: "GYD", name: "GYD", decimals: 6, contractAddress: null, logoUrl: "/assets/gyd-logo.png", description: "Stablecoin of the GYDS network." },
 ];
+
+async function publicRpcUrls(req: Request, network: "mainnet" | "testnet") {
+  const [setting] = await db.select({ value: systemSettingsTable.value }).from(systemSettingsTable)
+    .where(eq(systemSettingsTable.key, `wallet_rpc_${network}`)).limit(1);
+  return validateWalletRpcUrls(setting ? JSON.parse(setting.value) : defaultWalletRpcUrls(req, network));
+}
+
+// Runtime document; private node upstreams and admin data are never included.
+router.get("/wallet-metadata", async (req, res) => {
+  const network = req.query.network ?? "mainnet";
+  if (network !== "mainnet" && network !== "testnet") { res.status(400).json({ error: "Select Mainnet or Testnet." }); return; }
+  try {
+    const rpcUrls = await publicRpcUrls(req, network);
+    const explorer = new URL(process.env.VITE_EXPLORER_URL || process.env.EXPLORER_URL || "https://explorer.netlifegy.com");
+    validateWalletRpcUrls([explorer.toString()]);
+    const [saved] = network === "mainnet" ? await db.select().from(coinSettingsTable).where(eq(coinSettingsTable.symbol, "GYD")).limit(1) : [];
+    const address = saved?.contractAddress || (network === "mainnet" ? process.env.VITE_GYD_TOKEN_ADDRESS : "");
+    let token = null;
+    let tokenStatus = network === "testnet" ? "Mainnet GYD is not available on Testnet." : "GYD contract address not published.";
+    if (address) {
+      try { token = await verifyPublishedGyd(address, rpcUrls); tokenStatus = "Metadata verified; reserves, redemption and audit approval are not verified."; }
+      catch { tokenStatus = "GYD metadata verification failed; token import is unavailable."; }
+    }
+    const logoUrl = new URL("/assets/gyds-logo.png", explorer).toString();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ schemaVersion: 1, network, chainId: network === "mainnet" ? 198282 : 198281,
+      chainName: network === "mainnet" ? "GYDSChain" : "GYDS Private Testnet", rpcUrls,
+      nativeCurrency: { name: network === "mainnet" ? "GYDSChain" : "TGYDS", symbol: network === "mainnet" ? "GYDS" : "TGYDS", decimals: 18 },
+      blockExplorerUrl: explorer.toString(), logoUrl,
+      tokens: token ? [{ ...token, logoUrl: new URL("/assets/gyd-logo.png", explorer).toString() }] : [], tokenStatus,
+      registryStatus: "Not submitted or approved by this application.",
+    });
+  } catch (err) { req.log.error({ err }, "Wallet metadata unavailable"); res.status(503).json({ error: "Public HTTPS wallet metadata is not configured or available." }); }
+});
 
 function withCoreCoinDecimals<T extends { symbol: string; decimals: number }>(setting: T): T {
   const fixedDecimals = CORE_COIN_DECIMALS[setting.symbol.toUpperCase()];
@@ -108,6 +144,18 @@ router.put("/:symbol", requireAdmin, async (req: AdminRequest, res) => {
     if ("error" in result) {
       res.status(400).json({ error: result.error });
       return;
+    }
+    if (symbol === "GYDS" && result.values.contractAddress) {
+      res.status(400).json({ error: "GYDS is the native coin, not an ERC-20 contract." }); return;
+    }
+    if (symbol === "GYD" && result.values.contractAddress) {
+      if (result.values.name !== "GYD") { res.status(400).json({ error: "The approved GYD name is GYD." }); return; }
+      try {
+        const verified = await verifyPublishedGyd(result.values.contractAddress, await publicRpcUrls(req, "mainnet"));
+        result.values.contractAddress = verified.address;
+      } catch {
+        res.status(422).json({ error: "GYD was not saved: verify a deployed Mainnet contract with name GYD, symbol GYD and 6 decimals using a reachable public RPC." }); return;
+      }
     }
     const values = { symbol, ...result.values, decimals: result.values.decimals as number };
     const [settings] = await db.insert(coinSettingsTable)

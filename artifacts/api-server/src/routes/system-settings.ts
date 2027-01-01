@@ -126,7 +126,7 @@ export function validateWalletRpcUrls(value: unknown): string[] {
 
 // Without an admin override, wallets must use this deployment's own RPC proxy
 // so traffic reaches the nodes configured on this server, not a hosted fallback.
-function defaultWalletRpcUrls(req: Request, network: "mainnet" | "testnet"): string[] {
+export function defaultWalletRpcUrls(req: Request, network: "mainnet" | "testnet"): string[] {
   const headers = req.headers ?? {};
   const forwardedProto = String(headers["x-forwarded-proto"] || "").split(",")[0].trim();
   const forwardedHost = String(headers["x-forwarded-host"] || "").split(",")[0].trim();
