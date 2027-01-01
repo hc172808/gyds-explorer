@@ -1,0 +1,10 @@
+{
+  "genesisTimestamp": 0,
+  "depositAdmins": ["0xREPLACE_WITH_COLD_WALLET_OR_MULTISIG"],
+  "allocations": [
+    { "label": "treasury (multisig)", "address": "0xREPLACE_TREASURY", "balanceGyds": "REPLACE" },
+    { "label": "testnet faucet", "address": "0xREPLACE_FAUCET", "balanceGyds": "REPLACE" },
+    { "label": "operator alpha gas", "address": "0xREPLACE_OPERATOR_ALPHA", "balanceGyds": "REPLACE" },
+    { "label": "operator beta gas", "address": "0xREPLACE_OPERATOR_BETA", "balanceGyds": "REPLACE" }
+  ]
+}

@@ -1,0 +1,6 @@
+[
+  { "operator": "alpha", "pubkey": "0xREPLACE_48_BYTE_BLS_PUBKEY", "withdrawalCredentials": "0x010000000000000000000000REPLACE_WITHDRAWAL_ADDRESS" },
+  { "operator": "alpha", "pubkey": "0xREPLACE_48_BYTE_BLS_PUBKEY", "withdrawalCredentials": "0x010000000000000000000000REPLACE_WITHDRAWAL_ADDRESS" },
+  { "operator": "beta", "pubkey": "0xREPLACE_48_BYTE_BLS_PUBKEY", "withdrawalCredentials": "0x010000000000000000000000REPLACE_WITHDRAWAL_ADDRESS" },
+  { "operator": "beta", "pubkey": "0xREPLACE_48_BYTE_BLS_PUBKEY", "withdrawalCredentials": "0x010000000000000000000000REPLACE_WITHDRAWAL_ADDRESS" }
+]

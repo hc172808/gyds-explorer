@@ -1,0 +1,11 @@
+{
+  "name": "GYDSchain Mainnet",
+  "chainId": 198282,
+  "slotDurationMs": 12000,
+  "gasLimit": 60000000,
+  "genesisDelaySeconds": 7200,
+  "minValidators": 4,
+  "minOperators": 2,
+  "validatorBalanceGwei": "32000000000",
+  "depositContractAddress": "0x00000000219ab540356cBB839Cbe05303d7705Fa"
+}
