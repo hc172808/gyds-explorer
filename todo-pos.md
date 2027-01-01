@@ -6,6 +6,11 @@ Decisions so far (2027-01-01):
 - Consensus: current Geth + Lighthouse, fresh genesis, permissioned deposit contract.
 - Commits go directly to `main`.
 - Chain IDs unchanged: mainnet 198282, testnet 198281.
+- New chain starts clean (no snapshot of old 198282 balances or GYD holders).
+- Standard PoS reward issuance (GYDS is no longer a fixed 3,000,000,000 supply).
+- 12 s slots, 32 slots per epoch (~13 min to finality).
+- 4 validator machines from at least 2 independent operators at launch.
+- 32 GYDS standard stake per validator.
 
 ## Stage 1 — Audit existing node infrastructure ✅
 - [x] Inventory installer, deploy, update, verify and repair scripts
@@ -22,15 +27,16 @@ Decisions so far (2027-01-01):
 - [x] `ARCHITECTURE.md` (layers, roles, ports, directories)
 - [x] `CONSENSUS.md` (admission, stake, finality, slashing, recovery)
 
-## Stage 4 — Owner decisions ⏳ (blocking Stage 5)
-- [ ] Snapshot existing 198282 balances into new genesis, or start clean
-- [ ] Supply policy (standard issuance vs treasury-funded rewards)
-- [ ] Slot time 12 s or 6 s
-- [ ] Validator count / operators (recommend ≥ 4 machines, ≥ 2 operators)
-- [ ] Keep 32 GYDS stake per validator
+## Stage 4 — Owner decisions ✅
+- [x] Start clean (no balance snapshot)
+- [x] Standard issuance
+- [x] 12 s slots
+- [x] 4 validators, ≥ 2 operators
+- [x] 32 GYDS stake per validator
 
 ## Stage 5 — Fresh genesis (testnet first)
 - [ ] Pin Geth + Lighthouse + genesis generator versions with checksums
+- [ ] Decide genesis allocations (treasury, operators, faucet) — clean start
 - [ ] Generate testnet `genesis.json`, `config.yaml`, `genesis.ssz`
 - [ ] `MANIFEST.sha256` + `scripts/verify-genesis.sh`
 - [ ] `GENESIS.md`
