@@ -34,12 +34,15 @@ Decisions so far (2027-01-01):
 - [x] 4 validators, ≥ 2 operators
 - [x] 32 GYDS stake per validator
 
-## Stage 5 — Fresh genesis (testnet first)
-- [ ] Pin Geth + Lighthouse + genesis generator versions with checksums
-- [ ] Decide genesis allocations (treasury, operators, faucet) — clean start
-- [ ] Generate testnet `genesis.json`, `config.yaml`, `genesis.ssz`
-- [ ] `MANIFEST.sha256` + `scripts/verify-genesis.sh`
-- [ ] `GENESIS.md`
+## Stage 5 — Fresh genesis (testnet first) — tooling done, waiting for owner inputs
+- [x] Pin genesis generator (ethpandaops/ethereum-genesis-generator 6.2.15, by image digest)
+- [ ] Pin Geth + Lighthouse versions with checksums (moved to Stage 8, installer)
+- [x] Ceremony tooling: `scripts/genesis/run-ceremony.sh`, input checker, output checker
+- [x] `MANIFEST.sha256` + `scripts/verify-genesis.sh`
+- [x] 16 unit tests (`node --test scripts/genesis/test/*.test.mjs`)
+- [x] `GENESIS.md`; `CONSENSUS.md` updated with final decisions
+- [ ] Owner provides testnet inputs: genesis time, deposit admin wallet, allocations, 4+ validator public keys
+- [ ] Run testnet ceremony, commit `networks/testnet/`, share hashes out of band
 - [ ] Repeat for mainnet only after testnet sign-off
 
 ## Stage 6 — Permissioned deposit contract
