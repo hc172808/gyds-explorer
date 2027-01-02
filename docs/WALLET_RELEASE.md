@@ -116,6 +116,16 @@ Submit only after official links, source verification, receipt address and logo
 are final. Meet each provider's format and eligibility separately. Wallet imports
 must continue to work independently of listing approval.
 
+### Official link status
+
+The public wallet metadata exposes `officialLinks` and an `officialLinksStatus`.
+The deployment default supplies the explorer and its `/terms` page. Website,
+documentation, support and privacy remain `null` until the owner configures
+`OFFICIAL_WEBSITE_URL`, `OFFICIAL_DOCUMENTATION_URL`, `OFFICIAL_SUPPORT_URL`
+and `OFFICIAL_PRIVACY_URL` with public HTTPS addresses. Do not substitute an RPC
+URL or invent a documentation/support destination. A complete packet still needs
+external destination checks and owner confirmation before submission.
+
 ### Submission tracker
 
 | Destination | Packet | Submission link | Review/approval |

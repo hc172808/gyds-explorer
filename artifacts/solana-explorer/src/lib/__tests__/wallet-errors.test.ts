@@ -17,6 +17,11 @@ describe("wallet network errors", () => {
       .toBe("The request was rejected in your wallet.");
   });
 
+  it("explains unsupported token imports without blaming network setup", () => {
+    const error = Object.assign(new Error("Unsupported method"), { code: 4200 });
+    expect(getWalletError(error, "token")).toBe("This wallet does not support automatic token imports. Use the token contract, symbol and decimals in your wallet's manual import form.");
+  });
+
   it("explains that a wallet cannot import an RPC with failed block reads", () => {
     expect(getWalletError(new Error("The selected RPC endpoint returned HTTP 502.")))
       .toContain("The RPC service could not reach a working node");

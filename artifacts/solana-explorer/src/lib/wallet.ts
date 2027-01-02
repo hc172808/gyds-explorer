@@ -417,7 +417,7 @@ export async function addGydToken(provider = getEthereumProvider(), asset: Walle
   await addTokenToWallet({ ...asset, symbol: "GYD", decimals: 6 }, provider);
 }
 
-export function getWalletError(error: unknown): string {
+export function getWalletError(error: unknown, action: "network" | "token" = "network"): string {
   const errorRecord = error && typeof error === "object" ? error as { code?: unknown; message?: unknown } : undefined;
   const code = typeof errorRecord?.code === "number" ? errorRecord.code : undefined;
   const message = error instanceof Error
@@ -440,7 +440,9 @@ export function getWalletError(error: unknown): string {
   if (code === 4002) return "The wallet request timed out. Unlock the wallet and try again.";
   if (code === -32002) return "A wallet request is already pending. Open the wallet extension and finish it.";
   if (code === -32603) return "The wallet could not complete the request. Check that the GYDS RPC URL is reachable.";
-  if (code === -32601 || code === 4200) return "This wallet does not support adding networks. Use the manual setup details below.";
+  if (code === -32601 || code === 4200) return action === "token"
+    ? "This wallet does not support automatic token imports. Use the token contract, symbol and decimals in your wallet's manual import form."
+    : "This wallet does not support adding networks. Use the manual setup details below.";
   if (code === -32602) return "The wallet rejected the network details. Check the chain ID, RPC, currency, and explorer values.";
   if (code === 4902) return "This wallet could not add the network. Use the manual setup details below.";
   return message || "The wallet request could not be completed.";

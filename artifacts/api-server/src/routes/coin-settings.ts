@@ -20,6 +20,16 @@ async function publicRpcUrls(req: Request, network: "mainnet" | "testnet") {
   return validateWalletRpcUrls(setting ? JSON.parse(setting.value) : defaultWalletRpcUrls(req, network));
 }
 
+function optionalOfficialUrl(raw: string | undefined): string | null {
+  const value = raw?.trim();
+  if (!value) return null;
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password || url.hash) {
+    throw new Error("Official links must be credential-free public HTTPS URLs.");
+  }
+  return url.toString();
+}
+
 // Runtime document; private node upstreams and admin data are never included.
 router.get("/wallet-metadata", async (req, res) => {
   const network = req.query.network ?? "mainnet";
@@ -37,11 +47,21 @@ router.get("/wallet-metadata", async (req, res) => {
       catch { tokenStatus = "GYD metadata verification failed; token import is unavailable."; }
     }
     const logoUrl = new URL("/assets/gyds-logo.png", explorer).toString();
+    const officialLinks = {
+      website: optionalOfficialUrl(process.env.OFFICIAL_WEBSITE_URL || process.env.VITE_OFFICIAL_WEBSITE_URL),
+      explorer: explorer.toString(),
+      documentation: optionalOfficialUrl(process.env.OFFICIAL_DOCUMENTATION_URL),
+      support: optionalOfficialUrl(process.env.OFFICIAL_SUPPORT_URL),
+      terms: new URL("/terms", explorer).toString(),
+      privacy: optionalOfficialUrl(process.env.OFFICIAL_PRIVACY_URL),
+    };
+    const linksComplete = Object.values(officialLinks).every(Boolean);
     res.setHeader("Cache-Control", "no-store");
     res.json({ schemaVersion: 1, network, chainId: network === "mainnet" ? 198282 : 198281,
       chainName: network === "mainnet" ? "GYDSChain" : "GYDS Private Testnet", rpcUrls,
       nativeCurrency: { name: network === "mainnet" ? "GYDSChain" : "TGYDS", symbol: network === "mainnet" ? "GYDS" : "TGYDS", decimals: 18 },
-      blockExplorerUrl: explorer.toString(), logoUrl,
+      blockExplorerUrl: explorer.toString(), logoUrl, officialLinks,
+      officialLinksStatus: linksComplete ? "Configured; verify every destination externally before registry submission." : "Incomplete; owner-confirmed website, documentation, support and privacy HTTPS links are still required.",
       tokens: token ? [{ ...token, logoUrl: new URL("/assets/gyd-logo.png", explorer).toString() }] : [], tokenStatus,
       registryStatus: "Not submitted or approved by this application.",
     });

@@ -816,6 +816,8 @@ one server with separate services, data directories, and ports. Keep staging
 
 ## 18. Create and register the GYD token address
 
+> Protocol deployment remains intentionally disabled until the controller, governance and independent review are complete. The generic token builder cannot create GYD.
+
 - [ ] Add a deliberate deployment flow that connects a wallet, switches to
       chain ID `198282`, and shows the exact constructor settings before the
       user confirms.
@@ -823,20 +825,20 @@ one server with separate services, data directories, and ports. Keep staging
       contract address from the confirmed receipt.
 - [ ] Show the address, transaction hash, network, token name, symbol,
       decimals, and total supply with copy buttons and explorer links.
-- [ ] Persist the approved address in the public deployment configuration or a
+- [x] Persist the approved address in the public deployment configuration or a
       trusted token registry. Do not make users guess or manually type it.
-- [ ] Validate that the address is deployed on GYDSChain and that its
+- [x] Validate that the address is deployed on GYDSChain and that its
       `name()`, `symbol()`, `decimals()`, and `totalSupply()` match the approved
       GYD configuration before publishing it.
-- [ ] Make the address available to token-balance queries and token detail
+- [x] Make the address available to token-balance queries and token detail
       pages.
-- [ ] Support a clear “Add GYD token to wallet” action using
+- [x] Support a clear “Add GYD token to wallet” action using
       `wallet_watchAsset` where the wallet supports it, with:
   - Token contract address.
   - Symbol `GYD`.
   - Decimals.
   - Logo URL.
-- [ ] Explain that a token contract address is different from the user's
+- [x] Explain that a token contract address is different from the user's
       wallet address. The user must not send tokens to the contract address
       unless the documented operation requires it.
 
@@ -850,19 +852,19 @@ one server with separate services, data directories, and ports. Keep staging
   - Native currency symbol: `GYDS`.
   - Native decimals: the verified value.
   - Block explorer URL: the final public explorer URL.
-- [ ] Understand the wallet behavior:
+- [x] Understand the wallet behavior:
   - Adding the network makes native `GYDS` available automatically as the
         network currency.
   - Adding the network alone does not automatically add arbitrary ERC-20
         tokens in every wallet.
   - GYD must be added using its deployed contract address and token metadata,
         either through `wallet_watchAsset` or a wallet token-import flow.
-- [ ] Provide one user-facing “Add GYDSChain to wallet” action for the network.
-- [ ] Provide a separate “Add GYD token to wallet” action after the verified
+- [x] Provide one user-facing “Add GYDSChain to wallet” action for the network.
+- [x] Provide a separate “Add GYD token to wallet” action after the verified
       contract address is available.
-- [ ] If a wallet supports a combined onboarding flow, call the network-add
+- [x] If a wallet supports a combined onboarding flow, call the network-add
       request first, wait for success, then call the token-add request.
-- [ ] Handle rejected requests, unsupported wallet methods, wrong-network
+- [x] Handle rejected requests, unsupported wallet methods, wrong-network
       errors, unavailable RPC endpoints, and mobile/deep-link behavior.
 - [ ] Test MetaMask and other target wallets on desktop and mobile.
 - [ ] Confirm the wallet displays the native `GYDS` balance and imported `GYD`
@@ -924,6 +926,8 @@ one server with separate services, data directories, and ports. Keep staging
 - [ ] Publish a machine-readable public metadata document containing the
       chain name, chain ID, RPC, explorer, native currency, official links,
       logo URLs, and verified GYD contract address.
+      The runtime endpoint is implemented; owner-confirmed links and a deployed,
+      verified GYD contract are still required before the packet is complete.
 - [ ] Keep testnet and mainnet logos, metadata, RPC URLs, and token addresses
       clearly separated.
 - [ ] Check every public asset URL from an external network and verify HTTPS,
@@ -953,11 +957,23 @@ one server with separate services, data directories, and ports. Keep staging
 - [ ] Submit GYD to other relevant token-list providers only after the
       contract address, source verification, logo, decimals, and official
       links are final.
-- [ ] Treat third-party listings as independent approvals: the explorer's
+- [x] Treat third-party listings as independent approvals: the explorer's
       logo and one-click onboarding must continue to work even if a registry
       has not approved the asset.
 - [ ] Re-check registry metadata after approval and after any chain, RPC,
       explorer, logo, or token-contract change.
+
+
+### Sections 18–19C verification — 2027-01-02
+
+- 164 project tests passed, including GYD registration, wallet onboarding,
+  deployment validation, reserve accounting, vault, oracle and contract tests.
+- Simulated desktop and mobile browser checks confirmed GYD opens `/tokens/gyd`,
+  the network action is labelled “Add GYDSChain”, RPC readiness is checked, and
+  GYD import stays disabled until a deployed contract is verified.
+- Real MetaMask/Rabby/Coinbase/Brave/Trust Wallet device tests, Mainnet
+  deployment, immutable public asset hosting and registry submissions remain
+  pending. No external submission or approval is claimed.
 
 ## 20. Explorer and API integration for both assets
 

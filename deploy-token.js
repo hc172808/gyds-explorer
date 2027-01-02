@@ -78,7 +78,7 @@ if (!["true", "false"].includes(MINTABLE_VALUE)) {
   process.exit(1);
 }
 if (!/^\d+$/.test(MAX_SUPPLY) || BigInt(MAX_SUPPLY) <= 0n || BigInt(MAX_SUPPLY) < BigInt(TOKEN_SUPPLY)) {
-  console.error("Error: --max-supply must be a positive whole-token cap no lower than the initial supply.");
+  console.error("Error: maximum supply (--max-supply) must be a positive whole-token cap no lower than the initial supply.");
   process.exit(1);
 }
 if (TOKEN_SYMBOL.trim().toUpperCase() === "TGYD") {

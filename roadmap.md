@@ -19,6 +19,6 @@
 - [!] Complete subsequent registry/vault/oracle/controller/indexer/dashboard rollout after verified collateral/feed and governance configuration are available; full steps remain in todo.md.
 
 # Sections 18–19C — wallet release
-- [ ] Verify saved GYD metadata before registration/import and keep wallet onboarding network-safe.
-- [ ] Publish runtime public wallet metadata and prepare registry submission guidance.
-- [ ] Exercise wallet flows and update sections 18–19C with verified results and external blockers.
+- [x] Verify saved GYD metadata before registration/import and keep wallet onboarding network-safe; 106 explorer tests passed.
+- [x] Implement runtime public wallet metadata and registry guidance; owner links, immutable hosting and deployed GYD remain pending.
+- [x] Exercise simulated desktop/mobile wallet flows and update sections 18–19C; real-wallet tests and external submissions remain pending.

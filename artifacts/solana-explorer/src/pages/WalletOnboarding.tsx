@@ -145,7 +145,7 @@ const WalletOnboarding = () => {
       setTokenAdded(true);
       toast.success("GYD added to your wallet");
     } catch (error) {
-      toast.error(getWalletError(error));
+      toast.error(getWalletError(error, "token"));
     } finally {
       setBusy(null);
     }
@@ -153,15 +153,17 @@ const WalletOnboarding = () => {
 
   const handleCombined = async () => {
     setBusy("network");
+    let addingToken = false;
     try {
       if (!gydAsset || !tokenReady) throw new Error("A verified Mainnet GYD contract is required.");
       await addGydsNetwork(rpcUrls, walletNetwork);
       setNetworkAddedKey(rpcCheckKey);
       setBusy("token");
+      addingToken = true;
       await addGydToken(undefined, gydAsset);
       setTokenAdded(true);
       toast.success("Network and GYD token added");
-    } catch (error) { toast.error(getWalletError(error)); }
+    } catch (error) { toast.error(getWalletError(error, addingToken ? "token" : "network")); }
     finally { setBusy(null); }
   };
 
@@ -207,7 +209,7 @@ const WalletOnboarding = () => {
                   ? "RPC unavailable"
                   : networkAdded
                     ? "Network added"
-                    : `Add ${network.name}`}
+                    : `Add ${walletNetwork.chainName}`}
           </Button>
           {activeRpcCheck.status === "error" && (
             <p role="alert" className="mt-3 text-sm text-destructive">

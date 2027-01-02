@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { systemSettingsTable } from "@workspace/db/schema";
 const state = vi.hoisted(() => ({ rows: [] as any[], verify: vi.fn(), insert: vi.fn() }));
 vi.mock("@workspace/db", () => ({ db: {
-  select: () => ({ from: () => ({ where: () => ({ limit: async () => state.rows }) }) }),
+  select: () => ({ from: (table: unknown) => ({ where: () => ({ limit: async () => table === systemSettingsTable ? [] : state.rows }) }) }),
   insert: () => ({ values: (row: unknown) => { state.insert(row); return { onConflictDoUpdate: () => ({ returning: async () => [row] }) }; } }),
 } }));
 vi.mock("../../../../api-server/src/lib/wallet-token", () => ({ verifyPublishedGyd: state.verify }));
@@ -25,7 +26,7 @@ async function request(method: "get" | "put", path: string, input = body, symbol
   for (const layer of route.stack) { let next = false; await layer.handle(req, res, () => { next = true; }); if (!next) break; }
   return { status, payload };
 }
-afterEach(() => { state.rows = []; vi.resetAllMocks(); });
+afterEach(() => { state.rows = []; vi.resetAllMocks(); vi.unstubAllEnvs(); });
 describe("verified GYD publication", () => {
   it("does not let unsigned callers publish a token", async () => {
     expect((await request("put", "/:symbol", body, "GYD", false)).status).toBe(401);
@@ -48,6 +49,15 @@ describe("verified GYD publication", () => {
   it("does not publish GYD with incorrect configured decimals", async () => {
     expect((await request("put", "/:symbol", { ...body, decimals: 18 })).status).toBe(400);
     expect(state.verify).not.toHaveBeenCalled();
+  });
+  it("publishes honest official-link status without inventing missing owner links", async () => {
+    for (const key of ["OFFICIAL_WEBSITE_URL", "VITE_OFFICIAL_WEBSITE_URL", "OFFICIAL_DOCUMENTATION_URL", "OFFICIAL_SUPPORT_URL", "OFFICIAL_PRIVACY_URL"]) vi.stubEnv(key, "");
+    vi.stubEnv("VITE_EXPLORER_URL", "https://explorer.netlifegy.com");
+    vi.stubEnv("EXPLORER_URL", "");
+    const result = await request("get", "/wallet-metadata");
+    expect(result.status).toBe(200);
+    expect(result.payload.officialLinks).toMatchObject({ website: null, documentation: null, support: null, privacy: null, terms: "https://explorer.netlifegy.com/terms" });
+    expect(result.payload.officialLinksStatus).toContain("Incomplete");
   });
   it("keeps testnet metadata separate with no Mainnet token", async () => {
     const result = await request("get", "/wallet-metadata", body, "GYD", false, "testnet");

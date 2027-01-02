@@ -13,7 +13,7 @@ import MainnetPriceChart from "@/components/MainnetPriceChart";
 import { getEthereumProvider } from "@/lib/ethereumProvider";
 import { fetchTokenDetails, fetchTokenHolding, fetchRecentTokenTransfers, fetchIndexedTokenTransfers, validateTokenSend, validateTokenChain, type IndexedTokenTransferHistory } from "@/lib/tokenDetails";
 import { rpcCall } from "@/lib/rpc";
-import { addTokenToWallet, GYD_TOKEN, TGYD_TOKEN } from "@/lib/wallet";
+import { addTokenToWallet, getWalletError, GYD_TOKEN, TGYD_TOKEN } from "@/lib/wallet";
 import { localTokenStorageKey } from "@/lib/networkConfig";
 import { fetchCoinGeckoConfig, fetchCoinGeckoMarket, type CoinGeckoMarketData } from "@/lib/coinGeckoMarketApi";
 
@@ -89,7 +89,7 @@ export default function TokenDetail() {
       { address: token.address, name: token.name, symbol: token.symbol, decimals: token.decimals },
       ...registry.filter(entry => entry.address?.toLowerCase() !== token.address.toLowerCase()),
     ]));
-  }, onSuccess: () => toast.success("Token added to wallet and explorer balances"), onError: e => toast.error(e.message) });
+  }, onSuccess: () => toast.success("Token added to wallet and explorer balances"), onError: e => toast.error(getWalletError(e, "token")) });
   const send = useMutation({ mutationFn: async () => {
     const provider = getEthereumProvider();
     if (!provider || !token || !wallet || holding.data === undefined) throw new Error("Connect your wallet and load its token balance first.");
